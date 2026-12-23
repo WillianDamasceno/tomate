@@ -24,6 +24,7 @@ fn control(
         Action::Skip => ("Skip", SKIP),
         Action::Reset => ("Reset", RESET),
         Action::Confirm => ("OK", PLAY),
+        Action::SubtractMinute => unreachable!("developer menu action"),
     };
     let primary = matches!(action, Action::Toggle | Action::Confirm);
     let disabled = (timer.complete() && action != Action::Confirm)

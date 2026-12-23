@@ -6,6 +6,7 @@ pub enum Action {
     Reset,
     Skip,
     Confirm,
+    SubtractMinute,
 }
 
 #[derive(Default, Debug)]
@@ -17,12 +18,26 @@ enum State {
     Complete,
 }
 
-#[derive(Default, Debug)]
+#[derive(Debug)]
 pub struct Countdown {
     // Each round pairs a focus session with its following break.
     round: usize,
     on_break: bool,
     state: State,
+    minutes: [u8; 3],
+    active_duration: Option<Duration>,
+}
+
+impl Default for Countdown {
+    fn default() -> Self {
+        Self {
+            round: 0,
+            on_break: false,
+            state: State::Ready,
+            minutes: [25, 5, 15],
+            active_duration: None,
+        }
+    }
 }
 
 pub struct Update {
@@ -44,7 +59,17 @@ impl Countdown {
     }
 
     fn break_minutes(&self) -> u64 {
-        if self.round == 3 { 15 } else { 5 }
+        self.minutes[if self.round == 3 { 2 } else { 1 }] as u64
+    }
+
+    pub fn minutes(&self) -> [u8; 3] {
+        self.minutes
+    }
+
+    pub fn adjust(&mut self, index: usize, delta: i8) {
+        self.minutes[index] = self.minutes[index]
+            .saturating_add_signed(delta)
+            .clamp(1, 99);
     }
 
     pub fn label(&self) -> &'static str {
@@ -66,13 +91,15 @@ impl Countdown {
     }
 
     fn duration(&self) -> Duration {
-        Duration::from_secs(
-            60 * if self.on_break {
-                self.break_minutes()
-            } else {
-                25
-            },
-        )
+        self.active_duration.unwrap_or_else(|| {
+            Duration::from_secs(
+                60 * if self.on_break {
+                    self.break_minutes()
+                } else {
+                    self.minutes[0] as u64
+                },
+            )
+        })
     }
 
     pub fn remaining(&self, now: Instant) -> Duration {
@@ -89,10 +116,15 @@ impl Countdown {
     }
 
     pub fn cycle_progress(&self, now: Instant) -> f32 {
-        let total = (25 + self.break_minutes()) as f32 * 60.;
-        let elapsed = if self.on_break { 1500. } else { 0. }
-            + (self.duration() - self.remaining(now)).as_secs_f32();
-        self.round as f32 + elapsed / total
+        let duration = self.duration().as_secs_f32();
+        let (focus, rest) = if self.on_break {
+            (self.minutes[0] as f32 * 60., duration)
+        } else {
+            (duration, self.break_minutes() as f32 * 60.)
+        };
+        let elapsed =
+            if self.on_break { focus } else { 0. } + duration - self.remaining(now).as_secs_f32();
+        self.round as f32 + elapsed / (focus + rest)
     }
 
     pub fn running(&self) -> bool {
@@ -146,14 +178,34 @@ impl Countdown {
             return;
         }
         self.state = match action {
-            Action::Reset => State::Ready,
+            Action::Reset => {
+                self.active_duration = None;
+                State::Ready
+            }
+            Action::SubtractMinute => {
+                if !self.can_reset() {
+                    return;
+                }
+                let left = self.remaining(now).saturating_sub(Duration::from_secs(60));
+                if left.is_zero() {
+                    State::Complete
+                } else if self.running() {
+                    State::Running(now + left)
+                } else {
+                    State::Paused(left)
+                }
+            }
             Action::Skip | Action::Confirm => {
                 self.advance();
+                self.active_duration = None;
                 State::Running(now + self.duration())
             }
             Action::Toggle if self.running() => State::Paused(self.remaining(now)),
             Action::Toggle => State::Running(now + self.remaining(now)),
         };
+        if self.running() {
+            self.active_duration = Some(self.duration());
+        }
     }
 }
 
@@ -239,5 +291,32 @@ mod tests {
         let next_end = end + Duration::from_secs(1500);
         assert!(timer.update(Some(Reset), next_end).just_completed);
         assert!(!timer.update(None, next_end).just_completed);
+    }
+
+    #[test]
+    fn duration_edits_are_bounded_and_preserve_the_running_session() {
+        let mut timer = Countdown::default();
+        let now = Instant::now();
+        timer.adjust(0, 127);
+        timer.adjust(1, -127);
+        assert_eq!(timer.minutes(), [99, 1, 15]);
+        timer.apply(Toggle, now);
+        timer.adjust(0, -90);
+        assert_eq!(timer.remaining(now), Duration::from_secs(99 * 60));
+        timer.apply(Reset, now);
+        assert_eq!(timer.remaining(now), Duration::from_secs(9 * 60));
+    }
+
+    #[test]
+    fn developer_shortcut_preserves_pause_and_triggers_completion() {
+        let mut timer = Countdown::default();
+        let now = Instant::now();
+        timer.adjust(0, -23);
+        timer.apply(Toggle, now);
+        timer.apply(Toggle, now);
+        timer.apply(SubtractMinute, now);
+        assert!(!timer.running());
+        assert_eq!(timer.remaining(now), Duration::from_secs(60));
+        assert!(timer.update(Some(SubtractMinute), now).just_completed);
     }
 }

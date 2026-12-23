@@ -1,5 +1,6 @@
 mod chime;
 mod countdown;
+mod menu;
 mod timer;
 use countdown::{Action, Countdown};
 use std::time::Instant;
@@ -11,6 +12,8 @@ use gpui::{
 };
 
 struct Tomate {
+    menu: menu::Menu,
+    dev_mode: bool,
     focus: gpui::FocusHandle,
     timer: Countdown,
     wakeup: Option<gpui::Task<()>>,
@@ -24,6 +27,7 @@ impl Tomate {
     fn refresh(&mut self, action: Option<Action>, cx: &mut Context<Self>) {
         let update = self.timer.update(action, Instant::now());
         if update.just_completed {
+            self.menu = menu::Menu::Closed;
             cx.background_executor()
                 .spawn(async {
                     if let Err(error) = chime::play() {
@@ -118,6 +122,7 @@ impl Render for Tomate {
             square()
         };
 
+        let compact = window.viewport_size().width - inset * 2. < px(400.);
         let title_bar = div()
             .relative()
             .h(px(48.))
@@ -144,6 +149,7 @@ impl Render for Tomate {
                     })
                     .child("Tomate"),
             )
+            .child(self.menu_button(compact, cx))
             .child(
                 div()
                     .absolute()
@@ -181,6 +187,9 @@ impl Render for Tomate {
                 if event.is_held || event.keystroke.modifiers != Default::default() {
                     return;
                 }
+                if !app.timer.complete() && app.menu_key(event.keystroke.key.as_str(), cx) {
+                    return;
+                }
                 match (event.keystroke.key.as_str(), app.timer.complete()) {
                     ("space", false) => app.act(Action::Toggle, cx),
                     ("enter", true) => app.act(Action::Confirm, cx),
@@ -204,6 +213,9 @@ impl Render for Tomate {
             })
             .child(title_bar)
             .child(timer::view(&self.timer, window.viewport_size(), inset, cx))
+            .when(self.menu != menu::Menu::Closed, |frame| {
+                frame.child(self.menu_overlay(compact, cx))
+            })
             .when(self.timer.complete(), |frame| {
                 frame.child(timer::completion_dialog(&self.timer, radius, cx))
             })
@@ -252,6 +264,8 @@ fn main() {
                     window.focus(&focus, cx);
                     Tomate {
                         focus,
+                        menu: menu::Menu::Closed,
+                        dev_mode: false,
                         timer: Countdown::default(),
                         wakeup: None,
                     }
