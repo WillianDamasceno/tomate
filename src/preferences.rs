@@ -267,6 +267,7 @@ impl Render for Tooltip {
 enum Tab {
     General,
     Shortcuts,
+    Cli,
 }
 
 struct Editor {
@@ -276,6 +277,7 @@ struct Editor {
     tab: Tab,
     selected: usize,
     recording: Option<usize>,
+    copied: Option<&'static str>,
     failed: bool,
 }
 
@@ -338,6 +340,7 @@ impl Tomate {
                     tab: Tab::General,
                     selected: 0,
                     recording: None,
+                    copied: None,
                     failed: false,
                 }
             })
@@ -502,7 +505,7 @@ impl Render for Editor {
                     editor.save(window, cx);
                     return;
                 }
-                if editor.tab == Tab::Shortcuts {
+                if editor.tab != Tab::General {
                     match e.keystroke.key.as_str() {
                         "escape" => window.remove_window(),
                         "enter" if !e.is_held => editor.save(window, cx),
@@ -575,8 +578,13 @@ impl Render for Editor {
                         group()
                             .flex()
                             .gap(px(4.))
-                            .children([(Tab::General, "General"), (Tab::Shortcuts, "Shortcuts")].map(
-                                |(tab, label)| {
+                            .children(
+                                [
+                                    (Tab::General, "General"),
+                                    (Tab::Shortcuts, "Shortcuts"),
+                                    (Tab::Cli, "CLI"),
+                                ]
+                                .map(|(tab, label)| {
                                     let active = self.tab == tab;
                                     div()
                                         .id(label)
@@ -599,6 +607,7 @@ impl Render for Editor {
                                         .on_click(cx.listener(move |editor, _, _, cx| {
                                             editor.tab = tab;
                                             editor.recording = None;
+                                            editor.copied = None;
                                             cx.notify();
                                         }))
                                         .child(label)
@@ -881,29 +890,142 @@ impl Render for Editor {
                             },
                         )))
                     })
-                    .child({
+                    .when(self.tab == Tab::Cli, |body| {
+                        let copied = self.copied;
+                        let cmd_row = |cmd: &'static str, desc: &'static str| {
+                            let is_copied = copied == Some(cmd);
+                            div()
+                                .id(cmd)
+                                .role(Role::Button)
+                                .aria_label(format!("Copy {cmd}"))
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(8.))
+                                .min_h(px(36.))
+                                .px(px(10.))
+                                .py(px(5.))
+                                .rounded(px(8.))
+                                .cursor_pointer()
+                                .hover(move |d| d.bg(rgb(theme.hover)))
+                                .on_click(cx.listener(move |editor, _, _, cx| {
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                        cmd.to_string(),
+                                    ));
+                                    editor.copied = Some(cmd);
+                                    cx.notify();
+                                    let wait = cx
+                                        .background_executor()
+                                        .timer(std::time::Duration::from_millis(1500));
+                                    cx.spawn(async move |this, cx| {
+                                        wait.await;
+                                        let _ = this.update(cx, |editor, cx| {
+                                            if editor.copied == Some(cmd) {
+                                                editor.copied = None;
+                                                cx.notify();
+                                            }
+                                        });
+                                    })
+                                    .detach();
+                                }))
+                                .child(
+                                    div()
+                                        .px(px(7.))
+                                        .py(px(2.))
+                                        .rounded(px(5.))
+                                        .bg(rgb(theme.control))
+                                        .font_family("monospace")
+                                        .text_size(px(12.))
+                                        .flex_shrink_0()
+                                        .child(cmd),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(rgb(if is_copied {
+                                            theme.highlight
+                                        } else {
+                                            theme.muted
+                                        }))
+                                        .text_right()
+                                        .child(if is_copied { "Copied!" } else { desc }),
+                                )
+                        };
+                        body.child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("Timer commands"),
+                        )
+                        .child(group().children([
+                            cmd_row("tomate start", "Start or resume"),
+                            cmd_row("tomate pause", "Pause running timer"),
+                            cmd_row("tomate toggle", "Start, pause, or resume"),
+                            cmd_row("tomate reset", "Reset current session"),
+                            cmd_row("tomate skip", "Start next session"),
+                        ]))
+                        .child(
+                            div()
+                                .mt(px(4.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("Window & app"),
+                        )
+                        .child(group().children([
+                            cmd_row("tomate -b", "Launch in background"),
+                            cmd_row("tomate show", "Show timer window"),
+                            cmd_row("tomate hide", "Hide without quitting"),
+                            cmd_row("tomate preferences", "Open Preferences"),
+                            cmd_row("tomate dev on|off", "Toggle developer controls"),
+                            cmd_row("tomate quit", "Exit Tomate"),
+                        ]))
+                        .child(
+                            div()
+                                .mt(px(4.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("Configuration"),
+                        )
+                        .child(
+                            group()
+                                .child(cmd_row("tomate config get", "Print preferences JSON"))
+                                .child(cmd_row("tomate config set", "Update saved settings"))
+                                .child(
+                                    div()
+                                        .px(px(10.))
+                                        .pb(px(8.))
+                                        .pt(px(2.))
+                                        .text_size(px(11.))
+                                        .text_color(rgb(theme.muted))
+                                        .font_family("monospace")
+                                        .child(
+                                            "--focus --short-break --long-break --background --show-on-completion --chime --notifications --auto-transition --persist-timer --color-scheme",
+                                        ),
+                                ),
+                        )
+                    })
+                    .when(self.tab != Tab::Cli, |body| {
                         let is_default = self.draft == Preferences::default();
-                        div()
-                            .mt(px(4.))
-                            .id("reset-defaults")
-                            .role(Role::Button)
-                            .aria_label("Reset to defaults")
-                            .h(px(38.))
-                            .rounded(px(10.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .bg(rgb(theme.control))
-                            .when(is_default, |d| d.opacity(0.5))
-                            .when(!is_default, |d| {
-                                d.cursor_pointer()
-                                    .hover(move |d| d.bg(rgb(theme.hover)))
-                                    .on_click(cx.listener(|editor, _, _, cx| {
-                                        editor.draft = Preferences::default();
-                                        cx.notify();
-                                    }))
-                            })
-                            .child("Reset to defaults")
+                        body.child(
+                            div()
+                                .mt(px(4.))
+                                .id("reset-defaults")
+                                .role(Role::Button)
+                                .aria_label("Reset to defaults")
+                                .h(px(38.))
+                                .rounded(px(10.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .bg(rgb(theme.control))
+                                .when(is_default, |d| d.opacity(0.5))
+                                .when(!is_default, |d| {
+                                    d.cursor_pointer()
+                                        .hover(move |d| d.bg(rgb(theme.hover)))
+                                        .on_click(cx.listener(|editor, _, _, cx| {
+                                            editor.draft = Preferences::default();
+                                            cx.notify();
+                                        }))
+                                })
+                                .child("Reset to defaults"),
+                        )
                     })
                     .when(self.failed, |d| {
                         d.child(
