@@ -28,14 +28,14 @@ pub fn options(cx: &App, initial: Size<Pixels>, minimum: Size<Pixels>) -> Window
 }
 
 pub struct WindowFrame {
-    theme: &'static Palette,
+    theme: Palette,
     pub inset: Pixels,
     pub radius: Pixels,
     resizable: bool,
 }
 
 impl WindowFrame {
-    pub fn new(window: &mut Window, theme: &'static Palette) -> Self {
+    pub fn new(window: &mut Window, theme: Palette) -> Self {
         let resizable = !window.is_maximized() && !window.is_fullscreen();
         let tiled = matches!(window.window_decorations(), Decorations::Client { tiling } if tiling.is_tiled());
         let floating = resizable && !tiled;

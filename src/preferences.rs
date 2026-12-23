@@ -258,7 +258,7 @@ impl Preferences {
 
 struct Tooltip {
     text: &'static str,
-    theme: &'static crate::theme::Palette,
+    theme: crate::theme::Palette,
 }
 
 impl Render for Tooltip {

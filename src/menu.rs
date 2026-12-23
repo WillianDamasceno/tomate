@@ -46,7 +46,7 @@ impl Tomate {
 
     pub fn menu_button(
         &self,
-        theme: &'static crate::theme::Palette,
+        theme: crate::theme::Palette,
         compact: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
@@ -87,7 +87,7 @@ impl Tomate {
 
     pub fn menu_overlay(
         &self,
-        theme: &'static crate::theme::Palette,
+        theme: crate::theme::Palette,
         compact: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {

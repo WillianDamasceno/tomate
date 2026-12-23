@@ -110,7 +110,7 @@ impl Tomate {
 const CLOSE_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><path d="M2 2 10 10M10 2 2 10" stroke="black" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>"#;
 
 fn control(
-    theme: &'static theme::Palette,
+    theme: theme::Palette,
     label: &'static str,
     icon: impl IntoElement,
     action: fn(&mut Window),
@@ -449,6 +449,13 @@ fn main() -> std::io::Result<()> {
                         {
                             break;
                         }
+                    }
+                })
+                .detach();
+                let accent_changes = theme::watch_accent();
+                cx.spawn(async move |_, cx| {
+                    while accent_changes.recv().await.is_ok() {
+                        let _ = cx.update(|cx| cx.refresh_windows());
                     }
                 })
                 .detach();

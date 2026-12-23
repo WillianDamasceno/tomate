@@ -11,7 +11,7 @@ const RESET: &str = "M3 4V10H9 M3 10A9 9 0 1 1 4 17";
 const SKIP: &str = "M4 5L15 12L4 19Z M19 4V20";
 
 fn control(
-    theme: &'static crate::theme::Palette,
+    theme: crate::theme::Palette,
     action: Action,
     timer: &Countdown,
     compact: bool,
@@ -77,7 +77,7 @@ fn control(
 }
 
 pub fn view(
-    theme: &'static crate::theme::Palette,
+    theme: crate::theme::Palette,
     timer: &Countdown,
     viewport: Size<Pixels>,
     dev_mode: bool,
@@ -193,7 +193,7 @@ pub fn view(
 }
 
 pub fn completion_dialog(
-    theme: &'static crate::theme::Palette,
+    theme: crate::theme::Palette,
     timer: &Countdown,
     radius: Pixels,
     cx: &Context<Tomate>,
@@ -253,7 +253,7 @@ pub fn completion_dialog(
 const FOOTER_HEIGHT: f32 = 52.;
 
 pub fn developer_controls(
-    theme: &'static crate::theme::Palette,
+    theme: crate::theme::Palette,
     timer: &Countdown,
     cx: &Context<Tomate>,
 ) -> impl IntoElement {
