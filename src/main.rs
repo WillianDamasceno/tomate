@@ -1,9 +1,38 @@
 use gpui::{
-    App, Context, FontWeight, MouseButton, Window, WindowDecorations, WindowOptions, div,
-    prelude::*, px, rgb, size,
+    App, Context, CursorStyle, FontWeight, MouseButton, ResizeEdge, Window, WindowDecorations,
+    WindowOptions, div, prelude::*, px, rgb, size,
 };
 
 struct Tomate;
+
+fn resize_handle(edge: ResizeEdge) -> impl IntoElement {
+    use ResizeEdge::*;
+
+    let handle = div().absolute().occlude();
+    let thickness = px(6.);
+    let corner = px(12.);
+    let handle = match edge {
+        Top => handle.top_0().left(corner).right(corner).h(thickness),
+        Bottom => handle.bottom_0().left(corner).right(corner).h(thickness),
+        Left => handle.left_0().top(corner).bottom(corner).w(thickness),
+        Right => handle.right_0().top(corner).bottom(corner).w(thickness),
+        TopLeft => handle.top_0().left_0().size(corner),
+        TopRight => handle.top_0().right_0().size(corner),
+        BottomLeft => handle.bottom_0().left_0().size(corner),
+        BottomRight => handle.bottom_0().right_0().size(corner),
+    };
+    let cursor = match edge {
+        Top | Bottom => CursorStyle::ResizeUpDown,
+        Left | Right => CursorStyle::ResizeLeftRight,
+        TopLeft | BottomRight => CursorStyle::ResizeUpLeftDownRight,
+        TopRight | BottomLeft => CursorStyle::ResizeUpRightDownLeft,
+    };
+    handle
+        .cursor(cursor)
+        .on_mouse_down(MouseButton::Left, move |_, window, _| {
+            window.start_window_resize(edge);
+        })
+}
 
 fn control(
     label: &'static str,
@@ -100,7 +129,27 @@ impl Render for Tomate {
                     )),
             );
 
-        div().size_full().bg(rgb(0xf7f7f7)).child(title_bar)
+        div()
+            .relative()
+            .size_full()
+            .bg(rgb(0xf7f7f7))
+            .child(title_bar)
+            .when(!maximized && !window.is_fullscreen(), |root| {
+                use ResizeEdge::*;
+                root.children(
+                    [
+                        Top,
+                        TopRight,
+                        Right,
+                        BottomRight,
+                        Bottom,
+                        BottomLeft,
+                        Left,
+                        TopLeft,
+                    ]
+                    .map(resize_handle),
+                )
+            })
     }
 }
 
