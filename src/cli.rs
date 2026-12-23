@@ -194,7 +194,7 @@ impl Tomate {
             Some(Quit) => cx.quit(),
             Some(Dev { state }) => self.set_dev_mode(matches!(state, Switch::On), cx),
             Some(Config(config)) => {
-                let mut prefs = self.preferences;
+                let mut prefs = self.preferences.clone();
                 let output = config.execute(&mut prefs)?;
                 if let self::Config::Set(patch) = config {
                     self.apply_preferences(prefs, cx);
@@ -227,7 +227,7 @@ mod tests {
             panic!()
         };
         let mut prefs = Preferences::default();
-        let before = prefs;
+        let before = prefs.clone();
         patch.apply(&mut prefs);
         assert_eq!(prefs.minutes, [30, before.minutes[1], before.minutes[2]]);
         assert!(!prefs.chime);

@@ -221,30 +221,45 @@ impl Render for Tomate {
                 if event.is_held {
                     return;
                 }
-                let modifiers = event.keystroke.modifiers;
-                let key = event.keystroke.key.as_str();
-                if modifiers == gpui::Modifiers::control() {
-                    match key {
-                        "," => app.open_preferences(cx),
-                        "q" => cx.quit(),
-                        "w" => window.remove_window(),
-                        "d" => app.set_dev_mode(!app.dev_mode, cx),
-                        _ => {}
+                if app.preferences.shortcuts.preferences.matches(&event.keystroke) {
+                    app.open_preferences(cx);
+                    return;
+                }
+                if app.preferences.shortcuts.quit.matches(&event.keystroke) {
+                    cx.quit();
+                    return;
+                }
+                if app.preferences.shortcuts.close.matches(&event.keystroke) {
+                    window.remove_window();
+                    return;
+                }
+                if app.preferences.shortcuts.dev_mode.matches(&event.keystroke) {
+                    app.set_dev_mode(!app.dev_mode, cx);
+                    return;
+                }
+                if event.keystroke.modifiers == gpui::Modifiers::none()
+                    && !app.timer.complete()
+                    && app.menu_key(event.keystroke.key.as_str(), cx)
+                {
+                    return;
+                }
+                if app.timer.complete() {
+                    if (event.keystroke.key == "enter"
+                        && event.keystroke.modifiers == gpui::Modifiers::none())
+                        || app.preferences.shortcuts.toggle.matches(&event.keystroke)
+                    {
+                        app.act(Action::Confirm, cx);
                     }
                     return;
                 }
-                if modifiers != gpui::Modifiers::none() {
-                    return;
-                }
-                if !app.timer.complete() && app.menu_key(key, cx) {
-                    return;
-                }
-                match (key, app.timer.complete()) {
-                    ("space", false) => app.act(Action::Toggle, cx),
-                    ("r", false) if app.timer.can_reset() => app.act(Action::Reset, cx),
-                    ("s", false) => app.act(Action::Skip, cx),
-                    ("enter" | "space", true) => app.act(Action::Confirm, cx),
-                    _ => {}
+                if app.preferences.shortcuts.toggle.matches(&event.keystroke) {
+                    app.act(Action::Toggle, cx);
+                } else if app.preferences.shortcuts.reset.matches(&event.keystroke)
+                    && app.timer.can_reset()
+                {
+                    app.act(Action::Reset, cx);
+                } else if app.preferences.shortcuts.skip.matches(&event.keystroke) {
+                    app.act(Action::Skip, cx);
                 }
             }))
             .flex()

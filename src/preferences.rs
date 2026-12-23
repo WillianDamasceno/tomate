@@ -15,7 +15,154 @@ const MODES: [&str; 3] = ["Focus", "Short break", "Long break"];
 const PLAY_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M6 4Q6 2 8 3L21 11Q22 12 21 13L8 21Q6 22 6 20Z" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"#;
 const RESET_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 4V10H9 M3 10A9 9 0 1 1 4 17" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"#;
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Shortcut {
+    pub key: String,
+    #[serde(default)]
+    pub control: bool,
+    #[serde(default)]
+    pub alt: bool,
+    #[serde(default)]
+    pub shift: bool,
+}
+
+impl Shortcut {
+    pub fn new(key: &str, control: bool, alt: bool, shift: bool) -> Self {
+        Self {
+            key: key.to_string(),
+            control,
+            alt,
+            shift,
+        }
+    }
+
+    pub fn matches(&self, keystroke: &gpui::Keystroke) -> bool {
+        keystroke.key == self.key
+            && keystroke.modifiers.control == self.control
+            && keystroke.modifiers.alt == self.alt
+            && keystroke.modifiers.shift == self.shift
+            && !keystroke.modifiers.platform
+            && !keystroke.modifiers.function
+    }
+
+    pub fn from_keystroke(keystroke: &gpui::Keystroke) -> Option<Self> {
+        let key = keystroke.key.as_str();
+        if matches!(
+            key,
+            "control" | "shift" | "alt" | "platform" | "function" | "super" | "meta" | "caps_lock"
+        ) {
+            return None;
+        }
+        Some(Self::new(
+            key,
+            keystroke.modifiers.control,
+            keystroke.modifiers.alt,
+            keystroke.modifiers.shift,
+        ))
+    }
+
+    pub fn display(&self) -> String {
+        let mut parts = Vec::new();
+        if self.control {
+            parts.push("Ctrl".to_string());
+        }
+        if self.alt {
+            parts.push("Alt".to_string());
+        }
+        if self.shift {
+            parts.push("Shift".to_string());
+        }
+        let key = match self.key.as_str() {
+            "space" => "Space".to_string(),
+            "enter" => "Enter".to_string(),
+            "escape" => "Esc".to_string(),
+            "tab" => "Tab".to_string(),
+            "backspace" => "Backspace".to_string(),
+            k if k.len() == 1 => k.to_uppercase(),
+            k => {
+                let mut chars = k.chars();
+                match chars.next() {
+                    Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                    None => String::new(),
+                }
+            }
+        };
+        parts.push(key);
+        parts.join("+")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Shortcuts {
+    pub toggle: Shortcut,
+    pub reset: Shortcut,
+    pub skip: Shortcut,
+    pub preferences: Shortcut,
+    pub close: Shortcut,
+    pub quit: Shortcut,
+    pub dev_mode: Shortcut,
+    pub save_preferences: Shortcut,
+}
+
+impl Default for Shortcuts {
+    fn default() -> Self {
+        Self {
+            toggle: Shortcut::new("space", false, false, false),
+            reset: Shortcut::new("r", false, false, false),
+            skip: Shortcut::new("s", false, false, false),
+            preferences: Shortcut::new(",", true, false, false),
+            close: Shortcut::new("w", true, false, false),
+            quit: Shortcut::new("q", true, false, false),
+            dev_mode: Shortcut::new("d", true, false, false),
+            save_preferences: Shortcut::new("s", true, false, false),
+        }
+    }
+}
+
+const SHORTCUT_LABELS: [&str; 8] = [
+    "Start / Pause",
+    "Reset timer",
+    "Skip session",
+    "Open Preferences",
+    "Close window",
+    "Quit",
+    "Toggle Dev Mode",
+    "Save Preferences",
+];
+
+impl Shortcuts {
+    fn get(&self, index: usize) -> &Shortcut {
+        match index {
+            0 => &self.toggle,
+            1 => &self.reset,
+            2 => &self.skip,
+            3 => &self.preferences,
+            4 => &self.close,
+            5 => &self.quit,
+            6 => &self.dev_mode,
+            7 => &self.save_preferences,
+            _ => unreachable!(),
+        }
+    }
+
+    fn set(&mut self, index: usize, shortcut: Shortcut) {
+        match index {
+            0 => self.toggle = shortcut,
+            1 => self.reset = shortcut,
+            2 => self.skip = shortcut,
+            3 => self.preferences = shortcut,
+            4 => self.close = shortcut,
+            5 => self.quit = shortcut,
+            6 => self.dev_mode = shortcut,
+            7 => self.save_preferences = shortcut,
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
     pub color_scheme: ColorScheme,
@@ -26,6 +173,7 @@ pub struct Preferences {
     pub keep_running_in_background: bool,
     pub auto_transition: bool,
     pub persist_timer: bool,
+    pub shortcuts: Shortcuts,
 }
 
 impl Default for Preferences {
@@ -39,6 +187,7 @@ impl Default for Preferences {
             keep_running_in_background: false,
             auto_transition: false,
             persist_timer: false,
+            shortcuts: Shortcuts::default(),
         }
     }
 }
@@ -114,11 +263,19 @@ impl Render for Tooltip {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    General,
+    Shortcuts,
+}
+
 struct Editor {
     app: WeakEntity<Tomate>,
     draft: Preferences,
     focus: FocusHandle,
+    tab: Tab,
     selected: usize,
+    recording: Option<usize>,
     failed: bool,
 }
 
@@ -127,15 +284,15 @@ impl Tomate {
         let restore =
             self.preferences.keep_running_in_background && !prefs.keep_running_in_background;
         self.preferences = prefs;
-        self.timer.set_minutes(prefs.minutes);
-        if prefs.persist_timer {
+        self.timer.set_minutes(self.preferences.minutes);
+        if self.preferences.persist_timer {
             if let Err(error) = self.timer.save(std::time::Instant::now()) {
                 eprintln!("Could not save timer state: {error}");
             }
         } else if let Err(error) = crate::countdown::Countdown::clear_saved() {
             eprintln!("Could not clear saved timer state: {error}");
         }
-        if prefs.auto_transition && self.timer.complete() {
+        if self.preferences.auto_transition && self.timer.complete() {
             self.act(crate::countdown::Action::Confirm, cx);
         } else {
             self.sync_tray();
@@ -164,8 +321,8 @@ impl Tomate {
             return;
         }
         let app = cx.weak_entity();
-        let draft = self.preferences;
-        let dimensions = size(px(410.), px(774.));
+        let draft = self.preferences.clone();
+        let dimensions = size(px(410.), px(822.));
         let options = crate::window_frame::options(cx, dimensions, dimensions);
         let task = cx.open_window(options, move |window, cx| {
             window.set_window_title("Tomate Preferences");
@@ -178,7 +335,9 @@ impl Tomate {
                     app,
                     draft,
                     focus,
+                    tab: Tab::General,
                     selected: 0,
+                    recording: None,
                     failed: false,
                 }
             })
@@ -201,7 +360,7 @@ impl Editor {
             return;
         }
         let _ = self.app.update(cx, |app, cx| {
-            app.apply_preferences(self.draft, cx);
+            app.apply_preferences(self.draft.clone(), cx);
         });
         window.remove_window();
     }
@@ -322,11 +481,33 @@ impl Render for Editor {
             .id("preferences")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|editor, e: &gpui::KeyDownEvent, window, cx| {
-                if !e.is_held
-                    && e.keystroke.modifiers == gpui::Modifiers::control()
-                    && e.keystroke.key == "s"
-                {
+                if let Some(index) = editor.recording {
+                    if e.is_held {
+                        return;
+                    }
+                    if e.keystroke.key == "escape" && e.keystroke.modifiers == gpui::Modifiers::none()
+                    {
+                        editor.recording = None;
+                        cx.notify();
+                        return;
+                    }
+                    if let Some(shortcut) = Shortcut::from_keystroke(&e.keystroke) {
+                        editor.draft.shortcuts.set(index, shortcut);
+                        editor.recording = None;
+                        cx.notify();
+                    }
+                    return;
+                }
+                if !e.is_held && editor.draft.shortcuts.save_preferences.matches(&e.keystroke) {
                     editor.save(window, cx);
+                    return;
+                }
+                if editor.tab == Tab::Shortcuts {
+                    match e.keystroke.key.as_str() {
+                        "escape" => window.remove_window(),
+                        "enter" if !e.is_held => editor.save(window, cx),
+                        _ => {}
+                    }
                     return;
                 }
                 let i = editor.selected;
@@ -390,13 +571,48 @@ impl Render for Editor {
                     .flex()
                     .flex_col()
                     .gap(px(10.))
-                    .child(section_header(
-                        "reset-durations",
-                        "Timer durations",
-                        "Reset timer durations",
-                        durations_default,
-                        |prefs| prefs.minutes = DEFAULT_MINUTES,
-                    ))
+                    .child(
+                        group()
+                            .flex()
+                            .gap(px(4.))
+                            .children([(Tab::General, "General"), (Tab::Shortcuts, "Shortcuts")].map(
+                                |(tab, label)| {
+                                    let active = self.tab == tab;
+                                    div()
+                                        .id(label)
+                                        .role(Role::Tab)
+                                        .aria_label(label)
+                                        .aria_toggled(active.into())
+                                        .flex()
+                                        .flex_1()
+                                        .items_center()
+                                        .justify_center()
+                                        .h(px(34.))
+                                        .rounded(px(8.))
+                                        .cursor_pointer()
+                                        .when(active, |d| {
+                                            d.bg(rgb(theme.selected))
+                                                .text_color(rgb(theme.highlight))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                        })
+                                        .when(!active, |d| d.hover(move |d| d.bg(rgb(theme.hover))))
+                                        .on_click(cx.listener(move |editor, _, _, cx| {
+                                            editor.tab = tab;
+                                            editor.recording = None;
+                                            cx.notify();
+                                        }))
+                                        .child(label)
+                                },
+                            )),
+                    )
+                    .when(self.tab == Tab::General, |body| {
+                        body.child(section_header(
+                            "reset-durations",
+                            "Timer durations",
+                            "Reset timer durations",
+                            durations_default,
+                            |prefs| prefs.minutes = DEFAULT_MINUTES,
+                        ))
                     .child(
                         group().children(MODES.into_iter().enumerate().map(|(i, label)| {
                             let step = |delta: i8, symbol: &'static str| {
@@ -606,6 +822,65 @@ impl Render for Editor {
                                     .child(label)
                             })),
                     )
+                    })
+                    .when(self.tab == Tab::Shortcuts, |body| {
+                        let shortcuts_default = self.draft.shortcuts == defaults.shortcuts;
+                        body.child(section_header(
+                            "reset-shortcuts",
+                            "Keyboard shortcuts",
+                            "Reset keyboard shortcuts",
+                            shortcuts_default,
+                            |prefs| prefs.shortcuts = Shortcuts::default(),
+                        ))
+                        .child(group().children(SHORTCUT_LABELS.into_iter().enumerate().map(
+                            |(i, label)| {
+                                let recording = self.recording == Some(i);
+                                let badge = if recording {
+                                    "Press keys...".to_string()
+                                } else {
+                                    self.draft.shortcuts.get(i).display()
+                                };
+                                div()
+                                    .id(("shortcut", i))
+                                    .role(Role::Button)
+                                    .aria_label(format!("{label}: {badge}"))
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .h(px(46.))
+                                    .px(px(12.))
+                                    .rounded(px(9.))
+                                    .cursor_pointer()
+                                    .when(recording, |d| d.bg(rgb(theme.selected)))
+                                    .when(!recording, |d| d.hover(move |d| d.bg(rgb(theme.hover))))
+                                    .on_click(cx.listener(move |editor, _, _, cx| {
+                                        editor.recording = if editor.recording == Some(i) {
+                                            None
+                                        } else {
+                                            Some(i)
+                                        };
+                                        cx.notify();
+                                    }))
+                                    .child(label)
+                                    .child(
+                                        div()
+                                            .px(px(10.))
+                                            .py(px(4.))
+                                            .rounded(px(6.))
+                                            .text_size(px(12.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .when(recording, |d| {
+                                                d.bg(rgb(theme.accent)).text_color(rgb(0xffffff))
+                                            })
+                                            .when(!recording, |d| {
+                                                d.bg(rgb(theme.control))
+                                                    .text_color(rgb(theme.text))
+                                            })
+                                            .child(badge),
+                                    )
+                            },
+                        )))
+                    })
                     .child({
                         let is_default = self.draft == Preferences::default();
                         div()
@@ -661,6 +936,10 @@ mod tests {
             keep_running_in_background: true,
             auto_transition: true,
             persist_timer: true,
+            shortcuts: Shortcuts {
+                toggle: Shortcut::new("p", true, false, false),
+                ..Shortcuts::default()
+            },
         };
         changed.write(&path).unwrap();
         assert_eq!(Preferences::read(&path).unwrap(), changed);
