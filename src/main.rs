@@ -217,16 +217,33 @@ impl Render for Tomate {
         let content = div()
             .id("tomate")
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|app, event: &gpui::KeyDownEvent, _, cx| {
-                if event.is_held || event.keystroke.modifiers != Default::default() {
+            .on_key_down(cx.listener(|app, event: &gpui::KeyDownEvent, window, cx| {
+                if event.is_held {
                     return;
                 }
-                if !app.timer.complete() && app.menu_key(event.keystroke.key.as_str(), cx) {
+                let modifiers = event.keystroke.modifiers;
+                let key = event.keystroke.key.as_str();
+                if modifiers == gpui::Modifiers::control() {
+                    match key {
+                        "," => app.open_preferences(cx),
+                        "q" => cx.quit(),
+                        "w" => window.remove_window(),
+                        "d" => app.set_dev_mode(!app.dev_mode, cx),
+                        _ => {}
+                    }
                     return;
                 }
-                match (event.keystroke.key.as_str(), app.timer.complete()) {
+                if modifiers != gpui::Modifiers::none() {
+                    return;
+                }
+                if !app.timer.complete() && app.menu_key(key, cx) {
+                    return;
+                }
+                match (key, app.timer.complete()) {
                     ("space", false) => app.act(Action::Toggle, cx),
-                    ("enter", true) => app.act(Action::Confirm, cx),
+                    ("r", false) if app.timer.can_reset() => app.act(Action::Reset, cx),
+                    ("s", false) => app.act(Action::Skip, cx),
+                    ("enter" | "space", true) => app.act(Action::Confirm, cx),
                     _ => {}
                 }
             }))

@@ -322,6 +322,13 @@ impl Render for Editor {
             .id("preferences")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|editor, e: &gpui::KeyDownEvent, window, cx| {
+                if !e.is_held
+                    && e.keystroke.modifiers == gpui::Modifiers::control()
+                    && e.keystroke.key == "s"
+                {
+                    editor.save(window, cx);
+                    return;
+                }
                 let i = editor.selected;
                 match e.keystroke.key.as_str() {
                     "escape" => window.remove_window(),
