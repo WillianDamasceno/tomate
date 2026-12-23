@@ -6,7 +6,6 @@ description = "Pomodoro timer desktop app built with GPUI"
 license = "MIT"
 authors = ["Willian Damasceno <williandamascenoprofessional@gmail.com>"]
 repository = "https://github.com/WillianDamasceno/tomate"
-homepage = "https://github.com/WillianDamasceno/tomate"
 
 [features]
 hot-reload = ["gpui/hot-reload"]
