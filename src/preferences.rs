@@ -37,7 +37,7 @@ impl Default for Preferences {
             show_on_completion: true,
             keep_running_in_background: false,
             auto_transition: false,
-            persist_timer: true,
+            persist_timer: false,
         }
     }
 }
@@ -581,7 +581,7 @@ mod tests {
             show_on_completion: false,
             keep_running_in_background: true,
             auto_transition: true,
-            persist_timer: false,
+            persist_timer: true,
         };
         changed.write(&path).unwrap();
         assert_eq!(Preferences::read(&path).unwrap(), changed);
