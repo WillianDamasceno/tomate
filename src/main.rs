@@ -4,14 +4,11 @@ mod menu;
 mod preferences;
 mod theme;
 mod timer;
+mod window_frame;
 use countdown::{Action, Countdown};
 use std::time::Instant;
 
-use gpui::{
-    App, Bounds, BoxShadow, Context, CursorStyle, Decorations, FontWeight, MouseButton, ResizeEdge,
-    Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowOptions, div, point,
-    prelude::*, px, rgb, rgba, size,
-};
+use gpui::{App, Context, FontWeight, MouseButton, Window, div, prelude::*, px, rgb, size};
 
 struct Tomate {
     menu: menu::Menu,
@@ -59,35 +56,6 @@ impl Tomate {
     }
 }
 
-fn resize_handle(edge: ResizeEdge) -> impl IntoElement {
-    use ResizeEdge::*;
-
-    let handle = div().absolute().occlude();
-    let thickness = px(6.);
-    let corner = px(12.);
-    let handle = match edge {
-        Top => handle.top_0().left(corner).right(corner).h(thickness),
-        Bottom => handle.bottom_0().left(corner).right(corner).h(thickness),
-        Left => handle.left_0().top(corner).bottom(corner).w(thickness),
-        Right => handle.right_0().top(corner).bottom(corner).w(thickness),
-        TopLeft => handle.top_0().left_0().size(corner),
-        TopRight => handle.top_0().right_0().size(corner),
-        BottomLeft => handle.bottom_0().left_0().size(corner),
-        BottomRight => handle.bottom_0().right_0().size(corner),
-    };
-    let cursor = match edge {
-        Top | Bottom => CursorStyle::ResizeUpDown,
-        Left | Right => CursorStyle::ResizeLeftRight,
-        TopLeft | BottomRight => CursorStyle::ResizeUpLeftDownRight,
-        TopRight | BottomLeft => CursorStyle::ResizeUpRightDownLeft,
-    };
-    handle
-        .cursor(cursor)
-        .on_mouse_down(MouseButton::Left, move |_, window, _| {
-            window.start_window_resize(edge);
-        })
-}
-
 fn control(
     theme: &'static theme::Palette,
     label: &'static str,
@@ -113,12 +81,8 @@ impl Render for Tomate {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.preferences.color_scheme.palette(window.appearance());
         let maximized = window.is_maximized();
-        let floating = !maximized && !window.is_fullscreen();
-        let tiled = matches!(window.window_decorations(), Decorations::Client { tiling } if tiling.is_tiled());
-        let show_shadow = floating && !tiled;
-        let inset = px(if show_shadow { 16. } else { 0. });
-        window.set_client_inset(inset);
-        let radius = px(if show_shadow { 12. } else { 0. });
+        let frame = window_frame::WindowFrame::new(window, theme);
+        let inset = frame.inset;
         let square = || {
             div()
                 .size(px(10.))
@@ -143,15 +107,8 @@ impl Render for Tomate {
         };
 
         let compact = window.viewport_size().width - inset * 2. < px(400.);
-        let title_bar = div()
-            .relative()
-            .h(px(48.))
-            .bg(rgb(theme.header))
-            .rounded_t(radius)
-            .border_b_1()
-            .border_color(rgb(theme.border))
-            .text_color(rgb(theme.text))
-            .font_family("Noto Sans")
+        let title_bar = frame
+            .header(px(48.))
             .child(
                 div()
                     .size_full()
@@ -203,7 +160,8 @@ impl Render for Tomate {
                     )),
             );
 
-        let frame = div()
+        let frame_radius = frame.radius;
+        let content = div()
             .id("tomate")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|app, event: &gpui::KeyDownEvent, _, cx| {
@@ -223,17 +181,6 @@ impl Render for Tomate {
             .flex_col()
             .relative()
             .size_full()
-            .bg(rgb(theme.background))
-            .rounded(radius)
-            .when(show_shadow, |frame| {
-                frame.shadow(vec![BoxShadow {
-                    color: rgba(0x00000030).into(),
-                    offset: point(px(0.), px(3.)),
-                    blur_radius: px(7.),
-                    spread_radius: px(0.),
-                    inset: false,
-                }])
-            })
             .child(title_bar)
             .child(timer::view(
                 theme,
@@ -246,44 +193,21 @@ impl Render for Tomate {
                 frame.child(self.menu_overlay(theme, compact, cx))
             })
             .when(self.timer.complete(), |frame| {
-                frame.child(timer::completion_dialog(theme, &self.timer, radius, cx))
-            })
-            .when(floating, |root| {
-                use ResizeEdge::*;
-                root.children(
-                    [
-                        Top,
-                        TopRight,
-                        Right,
-                        BottomRight,
-                        Bottom,
-                        BottomLeft,
-                        Left,
-                        TopLeft,
-                    ]
-                    .map(resize_handle),
-                )
+                frame.child(timer::completion_dialog(
+                    theme,
+                    &self.timer,
+                    frame_radius,
+                    cx,
+                ))
             });
-
-        div().size_full().p(inset).child(frame)
+        frame.wrap(content)
     }
 }
 
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
         let window = cx.open_window(
-            WindowOptions {
-                titlebar: None,
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    size(px(560.), px(520.)),
-                    cx,
-                ))),
-                window_background: WindowBackgroundAppearance::Transparent,
-                window_decorations: Some(WindowDecorations::Client),
-                window_min_size: Some(size(px(320.), px(340.))),
-                ..Default::default()
-            },
+            window_frame::options(cx, size(px(528.), px(488.)), size(px(288.), px(308.))),
             |window, cx| {
                 window.set_window_title("Tomate");
                 let main_window = window.window_handle();

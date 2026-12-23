@@ -1,8 +1,8 @@
 use crate::Tomate;
 use crate::theme::ColorScheme;
 use gpui::{
-    Bounds, Context, FocusHandle, FontWeight, MouseButton, Role, WeakEntity, Window, WindowBounds,
-    WindowOptions, div, prelude::*, px, rgb, size,
+    Context, FocusHandle, FontWeight, MouseButton, Role, WeakEntity, Window, div, prelude::*, px,
+    rgb, size,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -93,15 +93,7 @@ impl Tomate {
         let app = cx.weak_entity();
         let draft = self.preferences;
         let dimensions = size(px(410.), px(540.));
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None, dimensions, cx,
-            ))),
-            window_min_size: Some(dimensions),
-            titlebar: None,
-            window_decorations: Some(gpui::WindowDecorations::Client),
-            ..Default::default()
-        };
+        let options = crate::window_frame::options(cx, dimensions, dimensions);
         let task = cx.open_window(options, move |window, cx| {
             window.set_window_title("Tomate Preferences");
             cx.new(|cx| {
@@ -161,6 +153,7 @@ impl Editor {
 impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.draft.color_scheme.palette(window.appearance());
+        let frame = crate::window_frame::WindowFrame::new(window, theme);
         let row = |i: usize| {
             div()
                 .flex()
@@ -193,12 +186,11 @@ impl Render for Editor {
                 .occlude()
                 .child(label)
         };
-        div()
+        let content = div()
             .size_full()
             .font_family("Noto Sans")
             .text_size(px(14.))
             .text_color(rgb(theme.text))
-            .bg(rgb(theme.background))
             .id("preferences")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|editor, e: &gpui::KeyDownEvent, window, cx| {
@@ -225,11 +217,8 @@ impl Render for Editor {
                 cx.notify();
             }))
             .child(
-                div()
-                    .relative()
-                    .h(px(54.))
-                    .border_b_1()
-                    .border_color(rgb(theme.border))
+                frame
+                    .header(px(54.))
                     .child(
                         div()
                             .size_full()
@@ -394,7 +383,8 @@ impl Render for Editor {
                                 .child("Could not save. Check folder permissions."),
                         )
                     }),
-            )
+            );
+        frame.wrap(content)
     }
 }
 
