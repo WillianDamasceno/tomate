@@ -35,3 +35,14 @@ assets = [
     ["assets/tomate.svg", "usr/share/icons/hicolor/scalable/apps/tomate.svg", "644"],
     ["assets/tomate-512.png", "usr/share/icons/hicolor/512x512/apps/tomate.png", "644"],
 ]
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/tomate", dest = "/usr/bin/tomate", mode = "755" },
+    { source = "assets/tomate.desktop", dest = "/usr/share/applications/tomate.desktop", mode = "644" },
+    { source = "assets/tomate.svg", dest = "/usr/share/icons/hicolor/scalable/apps/tomate.svg", mode = "644" },
+    { source = "assets/tomate-512.png", dest = "/usr/share/icons/hicolor/512x512/apps/tomate.png", mode = "644" },
+]
+
+[package.metadata.generate-rpm.requires]
+vulkan-loader = "*"

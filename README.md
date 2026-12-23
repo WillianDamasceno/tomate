@@ -31,9 +31,11 @@ Choose **Dev Mode** from the application menu or launch with `cargo run -- --dev
 
 Speed applies to the current and following sessions, including in the background. Turning Dev Mode off restores 1× without resetting the countdown. Developer settings are not saved across launches.
 
-## Packaging (.deb)
+## Packaging (.deb & .rpm)
 
-Install `cargo-deb` and build a Debian/Ubuntu package:
+### Debian / Ubuntu (`.deb`)
+
+Install `cargo-deb` and build the package:
 
 ```sh
 cargo install cargo-deb
@@ -46,9 +48,25 @@ The generated package will be placed in `target/debian/`. Install it with:
 sudo apt install ./target/debian/tomate_*.deb
 ```
 
+### Fedora / RHEL (`.rpm`)
+
+Install `cargo-generate-rpm`, build the release binary, and generate the package:
+
+```sh
+cargo install cargo-generate-rpm
+cargo build --release
+cargo generate-rpm
+```
+
+The generated package will be placed in `target/generate-rpm/`. Install it with:
+
+```sh
+sudo dnf install ./target/generate-rpm/tomate-*.rpm
+```
+
 ### Publishing a release
 
-GitHub Actions automatically builds the `.deb` package and attaches it to a GitHub Release when a `v*` tag is pushed.
+GitHub Actions automatically builds `.deb` and `.rpm` packages for both `amd64` and `arm64` and attaches them to a GitHub Release when a `v*` tag is pushed.
 
 1. Update `version` in `Cargo.toml` and commit the change.
 2. Create and push the matching tag:
@@ -58,4 +76,4 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-You can also trigger a test build without creating a release from **Actions → Release (.deb) → Run workflow** on GitHub.
+You can also trigger a test build without creating a release from **Actions → Release (.deb & .rpm) → Run workflow** on GitHub.
