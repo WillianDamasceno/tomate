@@ -336,7 +336,7 @@ impl Tomate {
         }
         let app = cx.weak_entity();
         let draft = self.preferences.clone();
-        let dimensions = size(px(410.), px(912.));
+        let dimensions = size(px(410.), px(884.));
         let options = crate::window_frame::options(cx, dimensions, dimensions);
         let task = cx.open_window(options, move |window, cx| {
             window.set_window_title("Tomate Preferences");
@@ -392,12 +392,12 @@ impl Editor {
                 let value = &mut self.draft.sessions_before_long_break;
                 *value = value.saturating_add_signed(delta).clamp(1, 12);
             }
-            4 => self.draft.chime = !self.draft.chime,
-            5 => self.draft.notifications = !self.draft.notifications,
-            6 => self.draft.show_on_completion = !self.draft.show_on_completion,
-            7 => self.draft.keep_running_in_background = !self.draft.keep_running_in_background,
-            8 => self.draft.auto_transition = !self.draft.auto_transition,
-            9 => self.draft.persist_timer = !self.draft.persist_timer,
+            4 => self.draft.notifications = !self.draft.notifications,
+            5 => self.draft.show_on_completion = !self.draft.show_on_completion,
+            6 => self.draft.keep_running_in_background = !self.draft.keep_running_in_background,
+            7 => self.draft.auto_transition = !self.draft.auto_transition,
+            8 => self.draft.persist_timer = !self.draft.persist_timer,
+            9 => self.draft.chime = !self.draft.chime,
             _ => unreachable!(),
         }
         cx.notify();
@@ -443,13 +443,13 @@ impl Render for Editor {
         let defaults = Preferences::default();
         let durations_default = self.draft.minutes == defaults.minutes
             && self.draft.sessions_before_long_break == defaults.sessions_before_long_break;
-        let behavior_default = self.draft.chime == defaults.chime
-            && self.draft.chime_sound == defaults.chime_sound
-            && self.draft.notifications == defaults.notifications
+        let behavior_default = self.draft.notifications == defaults.notifications
             && self.draft.show_on_completion == defaults.show_on_completion
             && self.draft.keep_running_in_background == defaults.keep_running_in_background
             && self.draft.auto_transition == defaults.auto_transition
             && self.draft.persist_timer == defaults.persist_timer;
+        let chime_default =
+            self.draft.chime == defaults.chime && self.draft.chime_sound == defaults.chime_sound;
         let appearance_default = self.draft.color_scheme == defaults.color_scheme;
         let section_header = |id: &'static str,
                               title: &'static str,
@@ -727,8 +727,6 @@ impl Render for Editor {
                             behavior_default,
                             |prefs| {
                                 let d = Preferences::default();
-                                prefs.chime = d.chime;
-                                prefs.chime_sound = d.chime_sound;
                                 prefs.notifications = d.notifications;
                                 prefs.show_on_completion = d.show_on_completion;
                                 prefs.keep_running_in_background = d.keep_running_in_background;
@@ -741,7 +739,6 @@ impl Render for Editor {
                     .child(
                         group().children(
                             [
-                                ("Play a chime", self.draft.chime),
                                 ("Desktop notifications", self.draft.notifications),
                                 ("Show timer on completion", self.draft.show_on_completion),
                                 (
@@ -774,21 +771,16 @@ impl Render for Editor {
                                             .flex()
                                             .items_center()
                                             .gap(px(10.))
-                                            .when(i == 0 || i == 1, |d| {
-                                                let (id, label) = if i == 0 {
-                                                    ("test-chime", "Test chime")
-                                                } else {
-                                                    ("test-notification", "Test notification")
-                                                };
+                                            .when(i == 0, |d| {
                                                 d.child(
                                                     div()
-                                                        .id(id)
+                                                        .id("test-notification")
                                                         .occlude()
                                                         .role(Role::Button)
-                                                        .aria_label(label)
+                                                        .aria_label("Test notification")
                                                         .tooltip(move |_, cx| {
                                                             cx.new(move |_| Tooltip {
-                                                                text: label,
+                                                                text: "Test notification",
                                                                 theme,
                                                             })
                                                             .into()
@@ -801,28 +793,13 @@ impl Render for Editor {
                                                         .cursor_pointer()
                                                         .bg(rgb(theme.control))
                                                         .hover(move |d| d.bg(rgb(theme.hover)))
-                                                        .on_click(cx.listener(move |editor, _, _, cx| {
+                                                        .on_click(|_, _, cx| {
                                                             cx.stop_propagation();
-                                                            if i == 0 {
-                                                                let sound = editor.draft.chime_sound;
-                                                                cx.background_executor()
-                                                                    .spawn(async move {
-                                                                        if let Err(error) =
-                                                                            crate::chime::play(sound)
-                                                                        {
-                                                                            eprintln!(
-                                                                                "Could not play completion chime: {error}"
-                                                                            );
-                                                                        }
-                                                                    })
-                                                                    .detach();
-                                                            } else {
-                                                                crate::notification::spawn(
-                                                                    "Tomate test notification".into(),
-                                                                    "This is how Tomate will notify you when a session ends.".into(),
-                                                                );
-                                                            }
-                                                        }))
+                                                            crate::notification::spawn(
+                                                                "Tomate test notification".into(),
+                                                                "This is how Tomate will notify you when a session ends.".into(),
+                                                            );
+                                                        })
                                                         .child(
                                                             svg()
                                                                 .data(PLAY_ICON.as_bytes())
@@ -850,7 +827,105 @@ impl Render for Editor {
                                                     ),
                                             ),
                                     )
-                            }))
+                            }),
+                        ),
+                    )
+                    .child(
+                        section_header(
+                            "reset-chime",
+                            "Chime",
+                            "Reset chime",
+                            chime_default,
+                            |prefs| {
+                                let d = Preferences::default();
+                                prefs.chime = d.chime;
+                                prefs.chime_sound = d.chime_sound;
+                            },
+                        )
+                        .mt(px(4.)),
+                    )
+                    .child(
+                        group()
+                            .child(
+                                row(9)
+                                    .id("Play a chime")
+                                    .role(Role::Switch)
+                                    .aria_label("Play a chime")
+                                    .aria_toggled(self.draft.chime.into())
+                                    .on_click(cx.listener(|editor, _, _, cx| {
+                                        editor.change(9, 0, cx)
+                                    }))
+                                    .child("Play a chime")
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(10.))
+                                            .child(
+                                                div()
+                                                    .id("test-chime")
+                                                    .occlude()
+                                                    .role(Role::Button)
+                                                    .aria_label("Test chime")
+                                                    .tooltip(move |_, cx| {
+                                                        cx.new(move |_| Tooltip {
+                                                            text: "Test chime",
+                                                            theme,
+                                                        })
+                                                        .into()
+                                                    })
+                                                    .size(px(28.))
+                                                    .rounded_full()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .cursor_pointer()
+                                                    .bg(rgb(theme.control))
+                                                    .hover(move |d| d.bg(rgb(theme.hover)))
+                                                    .on_click(cx.listener(
+                                                        |editor, _, _, cx| {
+                                                            cx.stop_propagation();
+                                                            let sound = editor.draft.chime_sound;
+                                                            cx.background_executor()
+                                                                .spawn(async move {
+                                                                    if let Err(error) =
+                                                                        crate::chime::play(sound)
+                                                                    {
+                                                                        eprintln!(
+                                                                            "Could not play completion chime: {error}"
+                                                                        );
+                                                                    }
+                                                                })
+                                                                .detach();
+                                                        },
+                                                    ))
+                                                    .child(
+                                                        svg()
+                                                            .data(PLAY_ICON.as_bytes())
+                                                            .text_color(rgb(theme.text))
+                                                            .size(px(13.)),
+                                                    ),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .w(px(42.))
+                                                    .h(px(24.))
+                                                    .p(px(3.))
+                                                    .rounded_full()
+                                                    .bg(rgb(theme.switch_off))
+                                                    .when(self.draft.chime, |d| {
+                                                        d.justify_end().bg(rgb(theme.accent))
+                                                    })
+                                                    .child(
+                                                        div()
+                                                            .rounded_full()
+                                                            .size(px(18.))
+                                                            .bg(rgb(0xffffff)),
+                                                    ),
+                                            ),
+                                    ),
+                            )
                             .child(
                                 div()
                                     .flex()
@@ -883,6 +958,17 @@ impl Render for Editor {
                                             .on_click(cx.listener(move |editor, _, _, cx| {
                                                 editor.draft.chime_sound = sound;
                                                 cx.notify();
+                                                cx.background_executor()
+                                                    .spawn(async move {
+                                                        if let Err(error) =
+                                                            crate::chime::play(sound)
+                                                        {
+                                                            eprintln!(
+                                                                "Could not play completion chime: {error}"
+                                                            );
+                                                        }
+                                                    })
+                                                    .detach();
                                             }))
                                             .child(label)
                                     })),
