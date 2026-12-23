@@ -4,6 +4,7 @@ mod instance;
 use clap::Parser;
 mod countdown;
 mod menu;
+mod notification;
 mod preferences;
 mod theme;
 mod timer;
@@ -38,6 +39,8 @@ impl Tomate {
     fn refresh(&mut self, action: Option<Action>, cx: &mut Context<Self>) {
         let now = Instant::now();
         let mut update = self.timer.update(action, now);
+        let completed_label = self.timer.label();
+        let next_label = self.timer.next_label();
         let auto_transitioned = update.just_completed && self.preferences.auto_transition;
         if auto_transitioned {
             update.delay = self.timer.update(Some(Action::Confirm), now).delay;
@@ -63,6 +66,11 @@ impl Tomate {
                 self.return_to_background =
                     !auto_transitioned && self.main_window.is_none() && self.can_hide();
                 self.show_timer(cx);
+            }
+            if self.preferences.notifications {
+                let (summary, body) =
+                    notification::message(completed_label, next_label, auto_transitioned);
+                notification::spawn(summary, body);
             }
             if self.preferences.chime {
                 cx.background_executor()

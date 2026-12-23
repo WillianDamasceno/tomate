@@ -8,3 +8,4 @@ Type=Application
 Categories=Utility;Clock;
 Keywords=pomodoro;timer;focus;productivity;
 StartupNotify=true
+X-GNOME-UsesNotifications=true

@@ -20,6 +20,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 ksni = { version = "0.3.8", features = ["ayatana", "blocking"] }
 libpulse-binding = "2.30.1"
 libpulse-simple-binding = "2.29.0"
+notify-rust = "4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"

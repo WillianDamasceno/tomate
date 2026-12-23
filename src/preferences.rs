@@ -20,6 +20,7 @@ pub struct Preferences {
     pub color_scheme: ColorScheme,
     pub minutes: [u8; 3],
     pub chime: bool,
+    pub notifications: bool,
     pub show_on_completion: bool,
     pub keep_running_in_background: bool,
     pub auto_transition: bool,
@@ -31,6 +32,7 @@ impl Default for Preferences {
             color_scheme: ColorScheme::System,
             minutes: DEFAULT_MINUTES,
             chime: true,
+            notifications: false,
             show_on_completion: true,
             keep_running_in_background: false,
             auto_transition: false,
@@ -153,7 +155,7 @@ impl Tomate {
         }
         let app = cx.weak_entity();
         let draft = self.preferences;
-        let dimensions = size(px(410.), px(632.));
+        let dimensions = size(px(410.), px(678.));
         let options = crate::window_frame::options(cx, dimensions, dimensions);
         let task = cx.open_window(options, move |window, cx| {
             window.set_window_title("Tomate Preferences");
@@ -202,9 +204,10 @@ impl Editor {
                 *value = value.saturating_add_signed(delta).clamp(1, 99);
             }
             3 => self.draft.chime = !self.draft.chime,
-            4 => self.draft.show_on_completion = !self.draft.show_on_completion,
-            5 => self.draft.keep_running_in_background = !self.draft.keep_running_in_background,
-            6 => self.draft.auto_transition = !self.draft.auto_transition,
+            4 => self.draft.notifications = !self.draft.notifications,
+            5 => self.draft.show_on_completion = !self.draft.show_on_completion,
+            6 => self.draft.keep_running_in_background = !self.draft.keep_running_in_background,
+            7 => self.draft.auto_transition = !self.draft.auto_transition,
             _ => unreachable!(),
         }
         cx.notify();
@@ -259,9 +262,9 @@ impl Render for Editor {
                 match e.keystroke.key.as_str() {
                     "escape" => window.remove_window(),
                     "enter" if !e.is_held => editor.save(window, cx),
-                    "up" => editor.selected = (i + 7) % 8,
-                    "down" | "tab" => editor.selected = (i + 1) % 8,
-                    "left" | "right" | "space" if i == 7 && !e.is_held => {
+                    "up" => editor.selected = (i + 8) % 9,
+                    "down" | "tab" => editor.selected = (i + 1) % 9,
+                    "left" | "right" | "space" if i == 8 && !e.is_held => {
                         let options = ColorScheme::OPTIONS;
                         let index = options
                             .iter()
@@ -272,7 +275,7 @@ impl Render for Editor {
                     }
                     "left" if i < 3 => editor.change(i, -1, cx),
                     "right" if i < 3 => editor.change(i, 1, cx),
-                    "space" if (3..=6).contains(&i) && !e.is_held => editor.change(i, 0, cx),
+                    "space" if (3..=7).contains(&i) && !e.is_held => editor.change(i, 0, cx),
                     _ => return,
                 }
                 cx.notify();
@@ -366,6 +369,7 @@ impl Render for Editor {
                         group().children(
                             [
                                 ("Play a chime", self.draft.chime),
+                                ("Desktop notifications", self.draft.notifications),
                                 ("Show timer on completion", self.draft.show_on_completion),
                                 (
                                     "Keep running in background",
@@ -393,15 +397,21 @@ impl Render for Editor {
                                             .flex()
                                             .items_center()
                                             .gap(px(10.))
-                                            .when(i == 0, |d| {
+                                            .when(i == 0 || i == 1, |d| {
+                                                let (id, label) = if i == 0 {
+                                                    ("test-chime", "Test chime")
+                                                } else {
+                                                    ("test-notification", "Test notification")
+                                                };
                                                 d.child(
                                                     div()
-                                                        .id("test-chime")
+                                                        .id(id)
+                                                        .occlude()
                                                         .role(Role::Button)
-                                                        .aria_label("Test chime")
+                                                        .aria_label(label)
                                                         .tooltip(move |_, cx| {
                                                             cx.new(move |_| Tooltip {
-                                                                text: "Test chime",
+                                                                text: label,
                                                                 theme,
                                                             })
                                                             .into()
@@ -414,23 +424,26 @@ impl Render for Editor {
                                                         .cursor_pointer()
                                                         .bg(rgb(theme.control))
                                                         .hover(move |d| d.bg(rgb(theme.hover)))
-                                                        .on_mouse_down(
-                                                            MouseButton::Left,
-                                                            |_, _, cx| cx.stop_propagation(),
-                                                        )
-                                                        .on_click(|_, _, cx| {
+                                                        .on_click(move |_, _, cx| {
                                                             cx.stop_propagation();
-                                                            cx.background_executor()
-                                                                .spawn(async {
-                                                                    if let Err(error) =
-                                                                        crate::chime::play()
-                                                                    {
-                                                                        eprintln!(
-                                                                            "Could not play completion chime: {error}"
-                                                                        );
-                                                                    }
-                                                                })
-                                                                .detach();
+                                                            if i == 0 {
+                                                                cx.background_executor()
+                                                                    .spawn(async {
+                                                                        if let Err(error) =
+                                                                            crate::chime::play()
+                                                                        {
+                                                                            eprintln!(
+                                                                                "Could not play completion chime: {error}"
+                                                                            );
+                                                                        }
+                                                                    })
+                                                                    .detach();
+                                                            } else {
+                                                                crate::notification::spawn(
+                                                                    "Tomate test notification".into(),
+                                                                    "This is how Tomate will notify you when a session ends.".into(),
+                                                                );
+                                                            }
                                                         })
                                                         .child(
                                                             svg()
@@ -472,7 +485,7 @@ impl Render for Editor {
                         group()
                             .flex()
                             .gap(px(4.))
-                            .when(self.selected == 7, |d| d.border_color(rgb(theme.highlight)))
+                            .when(self.selected == 8, |d| d.border_color(rgb(theme.highlight)))
                             .children(ColorScheme::OPTIONS.map(|(scheme, label)| {
                                 let active = self.draft.color_scheme == scheme;
                                 div()
@@ -493,7 +506,7 @@ impl Render for Editor {
                                     })
                                     .when(!active, |d| d.hover(move |d| d.bg(rgb(theme.hover))))
                                     .on_click(cx.listener(move |editor, _, _, cx| {
-                                        editor.selected = 7;
+                                        editor.selected = 8;
                                         editor.draft.color_scheme = scheme;
                                         cx.notify();
                                     }))
@@ -526,6 +539,7 @@ mod tests {
             color_scheme: ColorScheme::Dark,
             minutes: [1, 99, 17],
             chime: false,
+            notifications: true,
             show_on_completion: false,
             keep_running_in_background: true,
             auto_transition: true,
