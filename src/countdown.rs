@@ -7,13 +7,18 @@ pub enum Action {
     Skip,
     Confirm,
     SubtractMinute,
+    CycleSpeed,
+    ResetSpeed,
 }
 
 #[derive(Default, Debug)]
 enum State {
     #[default]
     Ready,
-    Running(Instant),
+    Running {
+        since: Instant,
+        left: Duration,
+    },
     Paused(Duration),
     Complete,
 }
@@ -24,6 +29,7 @@ pub struct Countdown {
     round: usize,
     on_break: bool,
     state: State,
+    speed: u32,
     minutes: [u8; 3],
     active_duration: Option<Duration>,
     previous_focus: Duration,
@@ -35,6 +41,7 @@ impl Default for Countdown {
             round: 0,
             on_break: false,
             state: State::Ready,
+            speed: 1,
             minutes: crate::preferences::DEFAULT_MINUTES,
             active_duration: None,
             previous_focus: Duration::ZERO,
@@ -98,10 +105,16 @@ impl Countdown {
         })
     }
 
+    pub fn speed(&self) -> u32 {
+        self.speed
+    }
+
     pub fn remaining(&self, now: Instant) -> Duration {
         match self.state {
             State::Ready => self.duration(),
-            State::Running(deadline) => deadline.saturating_duration_since(now),
+            State::Running { since, left } => {
+                left.saturating_sub(now.saturating_duration_since(since) * self.speed)
+            }
             State::Paused(left) => left,
             State::Complete => Duration::ZERO,
         }
@@ -129,16 +142,16 @@ impl Countdown {
     }
 
     pub fn running(&self) -> bool {
-        matches!(self.state, State::Running(_))
+        matches!(self.state, State::Running { .. })
     }
 
     pub fn can_reset(&self) -> bool {
-        matches!(self.state, State::Running(_) | State::Paused(_))
+        matches!(self.state, State::Running { .. } | State::Paused(_))
     }
 
     pub fn primary_label(&self) -> &'static str {
         match self.state {
-            State::Running(_) => "Pause",
+            State::Running { .. } => "Pause",
             State::Paused(_) => "Resume",
             _ => "Start",
         }
@@ -158,21 +171,20 @@ impl Countdown {
     }
 
     fn tick(&mut self, now: Instant) -> Option<Duration> {
-        let State::Running(deadline) = self.state else {
+        if !self.running() {
             return None;
         };
-        let left = deadline.saturating_duration_since(now);
+        let left = self.remaining(now);
         if left.is_zero() {
             self.state = State::Complete;
             return None;
         }
         // Wake when the displayed second changes, even after a fractional pause.
-        let nanos = left.subsec_nanos();
-        Some(if nanos == 0 {
-            Duration::from_secs(1)
-        } else {
-            Duration::from_nanos(nanos.into())
-        })
+        let nanos = match left.subsec_nanos() {
+            0 => 1_000_000_000,
+            n => n,
+        };
+        Some(Duration::from_nanos(nanos.div_ceil(self.speed).into()))
     }
 
     fn apply(&mut self, action: Action, now: Instant) {
@@ -181,6 +193,18 @@ impl Countdown {
             return;
         }
         self.state = match action {
+            Action::CycleSpeed | Action::ResetSpeed => {
+                let left = self.remaining(now);
+                self.speed = if action == Action::ResetSpeed || self.speed == 16 {
+                    1
+                } else {
+                    self.speed * 2
+                };
+                if self.running() {
+                    self.state = State::Running { since: now, left };
+                }
+                return;
+            }
             Action::Reset => {
                 self.active_duration = None;
                 State::Ready
@@ -193,7 +217,7 @@ impl Countdown {
                 if left.is_zero() {
                     State::Complete
                 } else if self.running() {
-                    State::Running(now + left)
+                    State::Running { since: now, left }
                 } else {
                     State::Paused(left)
                 }
@@ -201,10 +225,16 @@ impl Countdown {
             Action::Skip | Action::Confirm => {
                 self.advance();
                 self.active_duration = None;
-                State::Running(now + self.duration())
+                State::Running {
+                    since: now,
+                    left: self.duration(),
+                }
             }
             Action::Toggle if self.running() => State::Paused(self.remaining(now)),
-            Action::Toggle => State::Running(now + self.remaining(now)),
+            Action::Toggle => State::Running {
+                since: now,
+                left: self.remaining(now),
+            },
         };
         if self.running() {
             self.active_duration = Some(self.duration());
@@ -332,5 +362,63 @@ mod tests {
         timer.apply(Skip, now);
         assert_eq!(timer.remaining(now), Duration::from_secs(600));
         assert_eq!(timer.cycle_progress(now), 25. / 35.);
+    }
+
+    #[test]
+    fn speed_cycles_without_starting_a_ready_timer() {
+        let mut timer = Countdown::default();
+        let now = Instant::now();
+        for expected in [2, 4, 8, 16, 1] {
+            assert_eq!(timer.update(Some(CycleSpeed), now).delay, None);
+            assert_eq!(timer.speed(), expected);
+            assert_eq!(timer.display_time(now), "25:00");
+        }
+    }
+
+    #[test]
+    fn speed_changes_preserve_time_and_reschedule_fractional_ticks() {
+        let mut timer = Countdown::default();
+        let start = Instant::now();
+        timer.apply(Toggle, start);
+        let change = start + Duration::from_millis(250);
+        let before = timer.remaining(change);
+        assert_eq!(
+            timer.update(Some(CycleSpeed), change).delay,
+            Some(Duration::from_millis(375))
+        );
+        assert_eq!(timer.remaining(change), before);
+        let pause = change + Duration::from_secs(1);
+        timer.apply(Toggle, pause);
+        timer.apply(CycleSpeed, pause);
+        let resume = pause + Duration::from_secs(20);
+        assert_eq!(timer.remaining(resume), before - Duration::from_secs(2));
+        timer.apply(Toggle, resume);
+        let reset = resume + Duration::from_secs(1);
+        timer.apply(ResetSpeed, reset);
+        assert_eq!(timer.speed(), 1);
+        assert_eq!(
+            timer.remaining(reset + Duration::from_secs(1)),
+            before - Duration::from_secs(7)
+        );
+    }
+
+    #[test]
+    fn accelerated_completion_fires_once_and_speed_carries_over() {
+        let mut timer = Countdown::default();
+        timer.set_minutes([1, 5, 15]);
+        let start = Instant::now();
+        for _ in 0..4 {
+            timer.apply(CycleSpeed, start);
+        }
+        assert_eq!(
+            timer.update(Some(Toggle), start).delay,
+            Some(Duration::from_micros(62_500))
+        );
+        let end = start + Duration::from_millis(3750);
+        assert!(timer.update(None, end).just_completed);
+        assert!(!timer.update(None, end).just_completed);
+        timer.apply(Confirm, end);
+        timer.apply(SubtractMinute, end);
+        assert_eq!(timer.display_time(end + Duration::from_secs(1)), "03:44");
     }
 }

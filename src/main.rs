@@ -200,9 +200,13 @@ impl Render for Tomate {
                 theme,
                 &self.timer,
                 window.viewport_size(),
+                self.dev_mode,
                 inset,
                 cx,
             ))
+            .when(self.dev_mode, |frame| {
+                frame.child(timer::developer_controls(theme, &self.timer, cx))
+            })
             .when(self.menu != menu::Menu::Closed, |frame| {
                 frame.child(self.menu_overlay(theme, compact, cx))
             })
@@ -300,7 +304,7 @@ fn main() {
             let app = cx.new(|cx| Tomate {
                 focus: cx.focus_handle(),
                 menu: menu::Menu::Closed,
-                dev_mode: false,
+                dev_mode: std::env::args_os().skip(1).any(|arg| arg == "--dev"),
                 timer,
                 preferences,
                 tray,

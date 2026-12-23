@@ -24,3 +24,9 @@ Save changes to the body of `Tomate::render` to update the running window. Press
 Use **Preferences → Behavior → Keep running in background** to keep the timer alive when you close the main window. This is off by default. Choose **Show Timer** to reopen it or **Quit** to stop Tomate. The tray menu also controls the current session and opens Preferences.
 
 Run `cargo run -- --background` to launch directly in the tray. This launch option does not change the saved close behavior. If the desktop has no StatusNotifier support, Tomate opens a window instead. Panel countdown text requires Ayatana label support. The tooltip also includes the remaining time.
+
+## Developer mode
+
+Choose **Dev Mode** from the application menu or launch with `cargo run -- --dev`. Click the speed button to cycle through 1×, 2×, 4×, 8×, and 16×. Ctrl-click resets the speed to 1×. The **−1 min** button subtracts one timer minute while running or paused and can trigger completion.
+
+Speed applies to the current and following sessions, including in the background. Turning Dev Mode off restores 1× without resetting the countdown. Developer settings are not saved across launches.

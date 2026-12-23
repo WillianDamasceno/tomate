@@ -25,7 +25,9 @@ fn control(
         Action::Skip => ("Skip", SKIP),
         Action::Reset => ("Reset", RESET),
         Action::Confirm => ("OK", PLAY),
-        Action::SubtractMinute => unreachable!("developer menu action"),
+        Action::SubtractMinute | Action::CycleSpeed | Action::ResetSpeed => {
+            unreachable!("developer control")
+        }
     };
     let primary = matches!(action, Action::Toggle | Action::Confirm);
     let disabled = (timer.complete() && action != Action::Confirm)
@@ -78,14 +80,20 @@ pub fn view(
     theme: &'static crate::theme::Palette,
     timer: &Countdown,
     viewport: Size<Pixels>,
+    dev_mode: bool,
     inset: Pixels,
     cx: &Context<Tomate>,
 ) -> impl IntoElement {
     let width = f32::from(viewport.width - inset * 2.);
-    let height = f32::from(viewport.height - inset * 2.) - 48.;
+    let height =
+        f32::from(viewport.height - inset * 2.) - 48. - if dev_mode { FOOTER_HEIGHT } else { 0. };
     let compact = width < 380.;
     let digits = (width.min(height + 48.) * 0.22).clamp(64., 112.);
-    let gap = (height * 0.065).clamp(12., 34.);
+    let gap = if height < 230. {
+        8.
+    } else {
+        (height * 0.065).clamp(12., 34.)
+    };
     let now = Instant::now();
 
     let progress = timer.progress(now);
@@ -233,5 +241,74 @@ pub fn completion_dialog(
                     false,
                     cx,
                 ))),
+        )
+}
+
+const FOOTER_HEIGHT: f32 = 52.;
+
+pub fn developer_controls(
+    theme: &'static crate::theme::Palette,
+    timer: &Countdown,
+    cx: &Context<Tomate>,
+) -> impl IntoElement {
+    let button = |id: &'static str| {
+        div()
+            .id(id)
+            .role(gpui::Role::Button)
+            .h(px(30.))
+            .min_w(px(60.))
+            .px(px(12.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(rgb(theme.control))
+    };
+    div()
+        .h(px(FOOTER_HEIGHT))
+        .flex_shrink_0()
+        .border_t_1()
+        .border_color(rgb(theme.border))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(8.))
+        .text_size(px(13.))
+        .font_family("Noto Sans")
+        .text_color(rgb(theme.text))
+        .child(
+            div()
+                .mr(px(4.))
+                .text_color(rgb(theme.muted))
+                .child("Dev Mode"),
+        )
+        .child(
+            button("speed")
+                .aria_label(format!(
+                    "Timer speed {}×. Click to change, Ctrl-click to reset.",
+                    timer.speed()
+                ))
+                .cursor_pointer()
+                .hover(move |d| d.bg(rgb(theme.hover)))
+                .on_click(cx.listener(|app, event: &gpui::ClickEvent, _, cx| {
+                    let action = if event.modifiers().control {
+                        Action::ResetSpeed
+                    } else {
+                        Action::CycleSpeed
+                    };
+                    app.act(action, cx);
+                }))
+                .child(format!("{}×", timer.speed())),
+        )
+        .child(
+            button("subtract-minute")
+                .aria_label("Subtract one minute")
+                .when(!timer.can_reset(), |d| d.opacity(0.5))
+                .when(timer.can_reset(), |d| {
+                    d.cursor_pointer()
+                        .hover(move |d| d.bg(rgb(theme.hover)))
+                        .on_click(cx.listener(|app, _, _, cx| app.act(Action::SubtractMinute, cx)))
+                })
+                .child("−1 min"),
         )
 }
