@@ -2,7 +2,7 @@ use crate::Tomate;
 use crate::theme::ColorScheme;
 use gpui::{
     Context, FocusHandle, FontWeight, MouseButton, Role, WeakEntity, Window, div, prelude::*, px,
-    rgb, size,
+    rgb, size, svg,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -12,6 +12,7 @@ use std::{
 
 pub const DEFAULT_MINUTES: [u8; 3] = [25, 5, 15];
 const MODES: [&str; 3] = ["Focus", "Short break", "Long break"];
+const PLAY_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M6 4Q6 2 8 3L21 11Q22 12 21 13L8 21Q6 22 6 20Z" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"#;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -83,6 +84,28 @@ impl Preferences {
         file.as_file().sync_all()?;
         file.persist(path)?;
         Ok(())
+    }
+}
+
+struct Tooltip {
+    text: &'static str,
+    theme: &'static crate::theme::Palette,
+}
+
+impl Render for Tooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(8.))
+            .py(px(4.))
+            .rounded(px(6.))
+            .bg(rgb(self.theme.header))
+            .border_1()
+            .border_color(rgb(self.theme.border))
+            .shadow_md()
+            .font_family("Noto Sans")
+            .text_size(px(12.))
+            .text_color(rgb(self.theme.text))
+            .child(self.text)
     }
 }
 
@@ -368,17 +391,72 @@ impl Render for Editor {
                                     .child(
                                         div()
                                             .flex()
-                                            .w(px(42.))
-                                            .h(px(24.))
-                                            .p(px(3.))
-                                            .rounded_full()
-                                            .bg(rgb(theme.switch_off))
-                                            .when(on, |d| d.justify_end().bg(rgb(theme.accent)))
+                                            .items_center()
+                                            .gap(px(10.))
+                                            .when(i == 0, |d| {
+                                                d.child(
+                                                    div()
+                                                        .id("test-chime")
+                                                        .role(Role::Button)
+                                                        .aria_label("Test chime")
+                                                        .tooltip(move |_, cx| {
+                                                            cx.new(move |_| Tooltip {
+                                                                text: "Test chime",
+                                                                theme,
+                                                            })
+                                                            .into()
+                                                        })
+                                                        .size(px(28.))
+                                                        .rounded_full()
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .cursor_pointer()
+                                                        .bg(rgb(theme.control))
+                                                        .hover(move |d| d.bg(rgb(theme.hover)))
+                                                        .on_mouse_down(
+                                                            MouseButton::Left,
+                                                            |_, _, cx| cx.stop_propagation(),
+                                                        )
+                                                        .on_click(|_, _, cx| {
+                                                            cx.stop_propagation();
+                                                            cx.background_executor()
+                                                                .spawn(async {
+                                                                    if let Err(error) =
+                                                                        crate::chime::play()
+                                                                    {
+                                                                        eprintln!(
+                                                                            "Could not play completion chime: {error}"
+                                                                        );
+                                                                    }
+                                                                })
+                                                                .detach();
+                                                        })
+                                                        .child(
+                                                            svg()
+                                                                .data(PLAY_ICON.as_bytes())
+                                                                .text_color(rgb(theme.text))
+                                                                .size(px(13.)),
+                                                        ),
+                                                )
+                                            })
                                             .child(
                                                 div()
+                                                    .flex()
+                                                    .w(px(42.))
+                                                    .h(px(24.))
+                                                    .p(px(3.))
                                                     .rounded_full()
-                                                    .size(px(18.))
-                                                    .bg(rgb(0xffffff)),
+                                                    .bg(rgb(theme.switch_off))
+                                                    .when(on, |d| {
+                                                        d.justify_end().bg(rgb(theme.accent))
+                                                    })
+                                                    .child(
+                                                        div()
+                                                            .rounded_full()
+                                                            .size(px(18.))
+                                                            .bg(rgb(0xffffff)),
+                                                    ),
                                             ),
                                     )
                             }),
