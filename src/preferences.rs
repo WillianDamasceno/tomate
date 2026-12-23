@@ -13,6 +13,7 @@ use std::{
 pub const DEFAULT_MINUTES: [u8; 3] = [25, 5, 15];
 const MODES: [&str; 3] = ["Focus", "Short break", "Long break"];
 const PLAY_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M6 4Q6 2 8 3L21 11Q22 12 21 13L8 21Q6 22 6 20Z" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"#;
+const RESET_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 4V10H9 M3 10A9 9 0 1 1 4 17" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"#;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -260,6 +261,59 @@ impl Render for Editor {
                 .occlude()
                 .child(label)
         };
+        let defaults = Preferences::default();
+        let durations_default = self.draft.minutes == defaults.minutes;
+        let behavior_default = self.draft.chime == defaults.chime
+            && self.draft.notifications == defaults.notifications
+            && self.draft.show_on_completion == defaults.show_on_completion
+            && self.draft.keep_running_in_background == defaults.keep_running_in_background
+            && self.draft.auto_transition == defaults.auto_transition
+            && self.draft.persist_timer == defaults.persist_timer;
+        let appearance_default = self.draft.color_scheme == defaults.color_scheme;
+        let section_header = |id: &'static str,
+                              title: &'static str,
+                              tooltip: &'static str,
+                              is_default: bool,
+                              reset: fn(&mut Preferences)| {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                .child(
+                    div()
+                        .id(id)
+                        .role(Role::Button)
+                        .aria_label(tooltip)
+                        .tooltip(move |_, cx| {
+                            cx.new(move |_| Tooltip {
+                                text: tooltip,
+                                theme,
+                            })
+                            .into()
+                        })
+                        .size(px(24.))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(is_default, |d| d.opacity(0.35))
+                        .when(!is_default, |d| {
+                            d.cursor_pointer()
+                                .hover(move |d| d.bg(rgb(theme.hover)))
+                                .on_click(cx.listener(move |editor, _, _, cx| {
+                                    reset(&mut editor.draft);
+                                    cx.notify();
+                                }))
+                        })
+                        .child(
+                            svg()
+                                .data(RESET_ICON.as_bytes())
+                                .text_color(rgb(theme.text))
+                                .size(px(14.)),
+                        ),
+                )
+        };
         let content = div()
             .size_full()
             .font_family("Noto Sans")
@@ -329,11 +383,13 @@ impl Render for Editor {
                     .flex()
                     .flex_col()
                     .gap(px(10.))
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Timer durations"),
-                    )
+                    .child(section_header(
+                        "reset-durations",
+                        "Timer durations",
+                        "Reset timer durations",
+                        durations_default,
+                        |prefs| prefs.minutes = DEFAULT_MINUTES,
+                    ))
                     .child(
                         group().children(MODES.into_iter().enumerate().map(|(i, label)| {
                             let step = |delta: i8, symbol: &'static str| {
@@ -370,10 +426,22 @@ impl Render for Editor {
                         })),
                     )
                     .child(
-                        div()
-                            .mt(px(4.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Behavior"),
+                        section_header(
+                            "reset-behavior",
+                            "Behavior",
+                            "Reset behavior",
+                            behavior_default,
+                            |prefs| {
+                                let d = Preferences::default();
+                                prefs.chime = d.chime;
+                                prefs.notifications = d.notifications;
+                                prefs.show_on_completion = d.show_on_completion;
+                                prefs.keep_running_in_background = d.keep_running_in_background;
+                                prefs.auto_transition = d.auto_transition;
+                                prefs.persist_timer = d.persist_timer;
+                            },
+                        )
+                        .mt(px(4.)),
                     )
                     .child(
                         group().children(
@@ -490,10 +558,14 @@ impl Render for Editor {
                         ),
                     )
                     .child(
-                        div()
-                            .mt(px(4.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Appearance"),
+                        section_header(
+                            "reset-appearance",
+                            "Appearance",
+                            "Reset appearance",
+                            appearance_default,
+                            |prefs| prefs.color_scheme = Preferences::default().color_scheme,
+                        )
+                        .mt(px(4.)),
                     )
                     .child(
                         group()
