@@ -81,14 +81,14 @@ sudo snap install --dangerous ./tomate_*.snap
 
 ### Flatpak (`.flatpak`)
 
-Install the Freedesktop 24.08 runtime, SDK, and Rust extension, generate offline Cargo sources, and build the bundle:
+Install the Freedesktop 25.08 runtime, SDK, and Rust extension, generate offline Cargo sources, and build the bundle:
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak install --user -y flathub \
-  org.freedesktop.Platform//24.08 \
-  org.freedesktop.Sdk//24.08 \
-  org.freedesktop.Sdk.Extension.rust-stable//24.08
+  org.freedesktop.Platform//25.08 \
+  org.freedesktop.Sdk//25.08 \
+  org.freedesktop.Sdk.Extension.rust-stable//25.08
 
 curl -fsSL https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/cargo/flatpak-cargo-generator.py \
   -o /tmp/flatpak-cargo-generator.py
