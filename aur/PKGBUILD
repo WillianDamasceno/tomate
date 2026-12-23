@@ -1,0 +1,41 @@
+# Maintainer: Willian Damasceno <williandamascenoprofessional@gmail.com>
+pkgname=tomate
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Pomodoro timer desktop app built with GPUI"
+arch=('x86_64' 'aarch64')
+url="https://github.com/WillianDamasceno/tomate"
+license=('unknown')
+depends=(
+  'fontconfig'
+  'libpulse'
+  'libxcb'
+  'libxkbcommon'
+  'libxkbcommon-x11'
+  'vulkan-icd-loader'
+  'wayland'
+)
+makedepends=('cargo')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 "target/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
+  install -Dm644 "assets/$pkgname.desktop" "$pkgdir/usr/share/applications/$pkgname.desktop"
+  install -Dm644 "assets/$pkgname.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$pkgname.svg"
+  install -Dm644 "assets/$pkgname-512.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/$pkgname.png"
+}

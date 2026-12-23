@@ -31,7 +31,7 @@ Choose **Dev Mode** from the application menu or launch with `cargo run -- --dev
 
 Speed applies to the current and following sessions, including in the background. Turning Dev Mode off restores 1× without resetting the countdown. Developer settings are not saved across launches.
 
-## Packaging (.deb, .rpm, .snap & .flatpak)
+## Packaging (.deb, .rpm, .snap, .flatpak & Arch AUR)
 
 ### Debian / Ubuntu (`.deb`)
 
@@ -97,11 +97,29 @@ python3 /tmp/flatpak-cargo-generator.py Cargo.lock -o flatpak/cargo-sources.json
 flatpak-builder --user --install --force-clean flatpak-build flatpak/io.github.WillianDamasceno.Tomate.yml
 ```
 
+### Arch Linux (AUR)
+
+An AUR `PKGBUILD` is provided in `aur/PKGBUILD` (supports `x86_64` and `aarch64`).
+
+To build and install locally on Arch:
+
+```sh
+cd aur
+makepkg -si
+```
+
+Before publishing to the AUR, update `pkgver` and replace `sha256sums=('SKIP')` with the release tarball checksum (`updpkgsums`), then generate `.SRCINFO`:
+
+```sh
+updpkgsums
+makepkg --printsrcinfo > .SRCINFO
+```
+
 ### Publishing a release
 
 GitHub Actions automatically builds `.deb`, `.rpm`, `.snap`, and `.flatpak` packages for both `amd64` and `arm64` and attaches them to a GitHub Release when a `v*` tag is pushed.
 
-1. Update `version` in `Cargo.toml` and `snap/snapcraft.yaml`, then commit the change.
+1. Update `version` in `Cargo.toml`, `snap/snapcraft.yaml`, and `aur/PKGBUILD` (`pkgver`), then commit the change.
 2. Create and push the matching tag:
 
 ```sh
