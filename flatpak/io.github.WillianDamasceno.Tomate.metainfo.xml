@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.WillianDamasceno.Tomate</id>
+  <name>Tomate</name>
+  <summary>Pomodoro timer desktop app</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <developer id="io.github.WillianDamasceno">
+    <name>Willian Damasceno</name>
+  </developer>
+  <description>
+    <p>Tomate is a Pomodoro timer desktop app built with GPUI.</p>
+  </description>
+  <launchable type="desktop-id">io.github.WillianDamasceno.Tomate.desktop</launchable>
+  <url type="homepage">https://github.com/WillianDamasceno/tomate</url>
+  <url type="bugtracker">https://github.com/WillianDamasceno/tomate/issues</url>
+  <content_rating type="oars-1.1" />
+</component>

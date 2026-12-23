@@ -1,0 +1,37 @@
+id: io.github.WillianDamasceno.Tomate
+runtime: org.freedesktop.Platform
+runtime-version: "24.08"
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: tomate
+
+finish-args:
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri
+  - --socket=pulseaudio
+  - --talk-name=org.kde.StatusNotifierWatcher
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/tomate/cargo
+
+modules:
+  - name: tomate
+    buildsystem: simple
+    build-commands:
+      - cargo --offline fetch --manifest-path Cargo.toml --verbose
+      - cargo --offline build --release --verbose
+      - install -Dm755 target/release/tomate /app/bin/tomate
+      - install -Dm644 assets/tomate.desktop /app/share/applications/io.github.WillianDamasceno.Tomate.desktop
+      - sed -i 's/^Icon=tomate$/Icon=io.github.WillianDamasceno.Tomate/' /app/share/applications/io.github.WillianDamasceno.Tomate.desktop
+      - install -Dm644 assets/tomate.svg /app/share/icons/hicolor/scalable/apps/io.github.WillianDamasceno.Tomate.svg
+      - install -Dm644 assets/tomate-512.png /app/share/icons/hicolor/512x512/apps/io.github.WillianDamasceno.Tomate.png
+      - install -Dm644 flatpak/io.github.WillianDamasceno.Tomate.metainfo.xml /app/share/metainfo/io.github.WillianDamasceno.Tomate.metainfo.xml
+    sources:
+      - type: dir
+        path: ..
+      - cargo-sources.json
