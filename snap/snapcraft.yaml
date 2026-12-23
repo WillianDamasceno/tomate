@@ -24,6 +24,8 @@ parts:
   tomate:
     plugin: rust
     source: .
+    build-snaps:
+      - rustup
     build-packages:
       - pkg-config
       - libxkbcommon-dev

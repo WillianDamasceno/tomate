@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc="Pomodoro timer desktop app built with GPUI"
 arch=('x86_64' 'aarch64')
 url="https://github.com/WillianDamasceno/tomate"
-license=('unknown')
+license=('MIT')
 depends=(
   'fontconfig'
   'libpulse'
