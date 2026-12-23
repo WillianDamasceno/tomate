@@ -11,8 +11,16 @@ permissions:
 
 jobs:
   build-deb:
-    name: Build Debian package (amd64)
-    runs-on: ubuntu-22.04
+    name: Build Debian package (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
 
     steps:
       - name: Checkout repository
@@ -46,7 +54,7 @@ jobs:
       - name: Upload .deb artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tomate-deb-amd64
+          name: tomate-deb-${{ matrix.arch }}
           path: target/debian/*.deb
 
       - name: Publish to GitHub Release
