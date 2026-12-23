@@ -1,12 +1,106 @@
 use gpui::{
-    App, AppContext, Context, IntoElement, Render, Styled, Window, WindowOptions, div, rgb,
+    App, Context, FontWeight, MouseButton, Window, WindowDecorations, WindowOptions, div,
+    prelude::*, px, rgb, size,
 };
 
 struct Tomate;
 
+fn control(
+    label: &'static str,
+    icon: impl IntoElement,
+    action: fn(&mut Window),
+) -> impl IntoElement {
+    div()
+        .id(label)
+        .aria_label(label)
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(26.))
+        .rounded_full()
+        .bg(rgb(0xe3e3e3))
+        .hover(|style| style.bg(rgb(0xd6d6d6)))
+        .active(|style| style.bg(rgb(0xcacaca)))
+        .on_click(move |_, window, _| action(window))
+        .child(icon)
+}
+
 impl Render for Tomate {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().bg(rgb(0xf7f7f7))
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let maximized = window.is_maximized();
+        let square = || {
+            div()
+                .size(px(10.))
+                .border_2()
+                .border_color(rgb(0x292929))
+                .rounded(px(2.))
+        };
+        let maximize_icon = if maximized {
+            div()
+                .relative()
+                .size(px(12.))
+                .child(square().absolute().top_0().right_0())
+                .child(square().absolute().bottom_0().left_0().bg(rgb(0xe3e3e3)))
+        } else {
+            square()
+        };
+
+        let title_bar = div()
+            .relative()
+            .h(px(48.))
+            .bg(rgb(0xfafafa))
+            .border_b_1()
+            .border_color(rgb(0xdcdcdc))
+            .text_color(rgb(0x292929))
+            .font_family("Noto Sans")
+            .child(
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::BOLD)
+                    .on_mouse_down(MouseButton::Left, |event, window, _| {
+                        if event.click_count == 2 {
+                            window.zoom_window();
+                        } else {
+                            window.start_window_move();
+                        }
+                    })
+                    .child("Tomate"),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right(px(12.))
+                    .occlude()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(control(
+                        "Minimize",
+                        div().w(px(10.)).h(px(2.)).bg(rgb(0x292929)),
+                        |window| window.minimize_window(),
+                    ))
+                    .child(control(
+                        if maximized { "Restore" } else { "Maximize" },
+                        maximize_icon,
+                        |window| window.zoom_window(),
+                    ))
+                    .child(control(
+                        "Close",
+                        div()
+                            .text_size(px(19.))
+                            .font_weight(FontWeight::BOLD)
+                            .child("×"),
+                        Window::remove_window,
+                    )),
+            );
+
+        div().size_full().bg(rgb(0xf7f7f7)).child(title_bar)
     }
 }
 
@@ -14,10 +108,18 @@ fn main() {
     gpui_platform::application().run(|cx: &mut App| {
         cx.on_window_closed(|cx, _| cx.quit()).detach();
 
-        let window = cx.open_window(WindowOptions::default(), |window, cx| {
-            window.set_window_title("Tomate");
-            cx.new(|_| Tomate)
-        });
+        let window = cx.open_window(
+            WindowOptions {
+                titlebar: None,
+                window_decorations: Some(WindowDecorations::Client),
+                window_min_size: Some(size(px(320.), px(120.))),
+                ..Default::default()
+            },
+            |window, cx| {
+                window.set_window_title("Tomate");
+                cx.new(|_| Tomate)
+            },
+        );
         cx.spawn(async move |_| {
             window.await.expect("failed to open Tomate window");
         })
