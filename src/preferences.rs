@@ -342,7 +342,7 @@ impl Tomate {
         }
         let app = cx.weak_entity();
         let draft = self.preferences.clone();
-        let dimensions = size(px(410.), px(930.));
+        let dimensions = size(px(410.), px(640.));
         let options = crate::window_frame::options(cx, dimensions, dimensions);
         let task = cx.open_window(options, move |window, cx| {
             window.set_window_title("Tomate Preferences");
@@ -651,7 +651,16 @@ impl Render for Editor {
                                 },
                             )),
                     )
-                    .when(self.tab == Tab::General, |body| {
+                    .child(
+                        div()
+                            .id("preferences-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap(px(10.))
+                            .when(self.tab == Tab::General, |body| {
                         body.child(section_header(
                             "reset-durations",
                             "Timer durations",
@@ -1328,10 +1337,6 @@ impl Render for Editor {
                         };
                         body.child(
                             div()
-                                .id("cli-scroll")
-                                .flex_1()
-                                .min_h_0()
-                                .overflow_y_scroll()
                                 .flex()
                                 .flex_col()
                                 .gap(px(10.))
@@ -1473,7 +1478,8 @@ impl Render for Editor {
                                 })
                                 .child("Reset to defaults"),
                         )
-                    })
+                    }),
+                    )
                     .when(self.failed, |d| {
                         d.child(
                             div()
