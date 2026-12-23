@@ -11,7 +11,7 @@ use std::io;
 )]
 pub struct Cli {
     /// Launch in the tray without showing the timer
-    #[arg(long)]
+    #[arg(short, long)]
     pub background: bool,
     /// Enable developer controls
     #[arg(long)]
@@ -223,6 +223,11 @@ mod tests {
     fn invalid_durations_and_empty_config_set_are_rejected() {
         assert!(Cli::try_parse_from(["tomate", "config", "set", "--focus", "100"]).is_err());
         assert!(Cli::try_parse_from(["tomate", "config", "set"]).is_err());
+    }
+
+    #[test]
+    fn background_has_a_short_flag() {
+        assert!(Cli::try_parse_from(["tomate", "-b"]).unwrap().background);
     }
 
     #[test]
