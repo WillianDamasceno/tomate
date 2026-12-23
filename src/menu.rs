@@ -47,7 +47,6 @@ impl Tomate {
     pub fn menu_button(
         &self,
         theme: crate::theme::Palette,
-        compact: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let open = self.menu != Menu::Closed;
@@ -58,8 +57,7 @@ impl Tomate {
             .aria_expanded(open)
             .absolute()
             .top(px(7.))
-            .when(compact, |d| d.left(px(8.)))
-            .when(!compact, |d| d.right(px(128.)))
+            .left(px(8.))
             .occlude()
             .size(px(34.))
             .rounded(px(9.))
@@ -88,15 +86,13 @@ impl Tomate {
     pub fn menu_overlay(
         &self,
         theme: crate::theme::Palette,
-        compact: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let panel = div()
             .absolute()
             .top(px(46.))
+            .left(px(8.))
             .occlude()
-            .when(compact, |d| d.left(px(8.)))
-            .when(!compact, |d| d.right(px(112.)))
             .bg(rgb(theme.surface))
             .rounded(px(13.))
             .border_1()

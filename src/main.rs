@@ -159,7 +159,6 @@ impl Render for Tomate {
             square()
         };
 
-        let compact = window.viewport_size().width - inset * 2. < px(400.);
         let title_bar = frame
             .header(px(48.))
             .child(
@@ -179,7 +178,7 @@ impl Render for Tomate {
                     })
                     .child("Tomate"),
             )
-            .child(self.menu_button(theme, compact, cx))
+            .child(self.menu_button(theme, cx))
             .child(
                 div()
                     .absolute()
@@ -294,7 +293,7 @@ impl Render for Tomate {
                 frame.child(timer::developer_controls(theme, &self.timer, cx))
             })
             .when(self.menu != menu::Menu::Closed, |frame| {
-                frame.child(self.menu_overlay(theme, compact, cx))
+                frame.child(self.menu_overlay(theme, cx))
             })
             .when(self.timer.complete(), |frame| {
                 frame.child(timer::completion_dialog(
