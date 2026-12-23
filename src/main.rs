@@ -37,7 +37,11 @@ impl Tomate {
 
     fn refresh(&mut self, action: Option<Action>, cx: &mut Context<Self>) {
         let now = Instant::now();
-        let update = self.timer.update(action, now);
+        let mut update = self.timer.update(action, now);
+        let auto_transitioned = update.just_completed && self.preferences.auto_transition;
+        if auto_transitioned {
+            update.delay = self.timer.update(Some(Action::Confirm), now).delay;
+        }
         if (action.is_some() || update.just_completed)
             && let Err(error) = self.timer.save(now)
         {
@@ -45,14 +49,19 @@ impl Tomate {
         }
         self.announcement = timer::announcement(
             &self.timer,
-            action,
-            update.just_completed,
+            if auto_transitioned {
+                Some(Action::Confirm)
+            } else {
+                action
+            },
+            update.just_completed && !auto_transitioned,
             std::mem::take(&mut self.announcement),
         );
         if update.just_completed {
             self.menu = menu::Menu::Closed;
             if self.preferences.show_on_completion {
-                self.return_to_background = self.main_window.is_none() && self.can_hide();
+                self.return_to_background =
+                    !auto_transitioned && self.main_window.is_none() && self.can_hide();
                 self.show_timer(cx);
             }
             if self.preferences.chime {

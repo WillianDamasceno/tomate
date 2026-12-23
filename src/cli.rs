@@ -79,6 +79,8 @@ pub struct Patch {
     show_on_completion: Option<bool>,
     #[arg(long)]
     chime: Option<bool>,
+    #[arg(long)]
+    auto_transition: Option<bool>,
     #[arg(long, value_enum)]
     color_scheme: Option<ColorScheme>,
 }
@@ -103,6 +105,9 @@ impl Patch {
         }
         if let Some(value) = self.chime {
             prefs.chime = value;
+        }
+        if let Some(value) = self.auto_transition {
+            prefs.auto_transition = value;
         }
         if let Some(value) = self.color_scheme {
             prefs.color_scheme = value;
