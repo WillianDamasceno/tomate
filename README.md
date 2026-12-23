@@ -31,7 +31,7 @@ Choose **Dev Mode** from the application menu or launch with `cargo run -- --dev
 
 Speed applies to the current and following sessions, including in the background. Turning Dev Mode off restores 1× without resetting the countdown. Developer settings are not saved across launches.
 
-## Packaging (.deb & .rpm)
+## Packaging (.deb, .rpm & .snap)
 
 ### Debian / Ubuntu (`.deb`)
 
@@ -64,11 +64,26 @@ The generated package will be placed in `target/generate-rpm/`. Install it with:
 sudo dnf install ./target/generate-rpm/tomate-*.rpm
 ```
 
+### Snap (`.snap`)
+
+Install `snapcraft` and build the package:
+
+```sh
+sudo snap install snapcraft --classic
+snapcraft
+```
+
+Install the generated `.snap` locally with:
+
+```sh
+sudo snap install --dangerous ./tomate_*.snap
+```
+
 ### Publishing a release
 
-GitHub Actions automatically builds `.deb` and `.rpm` packages for both `amd64` and `arm64` and attaches them to a GitHub Release when a `v*` tag is pushed.
+GitHub Actions automatically builds `.deb`, `.rpm`, and `.snap` packages for both `amd64` and `arm64` and attaches them to a GitHub Release when a `v*` tag is pushed.
 
-1. Update `version` in `Cargo.toml` and commit the change.
+1. Update `version` in `Cargo.toml` and `snap/snapcraft.yaml`, then commit the change.
 2. Create and push the matching tag:
 
 ```sh
@@ -76,4 +91,4 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-You can also trigger a test build without creating a release from **Actions → Release (.deb & .rpm) → Run workflow** on GitHub.
+You can also trigger a test build without creating a release from **Actions → Release (.deb, .rpm & .snap) → Run workflow** on GitHub.

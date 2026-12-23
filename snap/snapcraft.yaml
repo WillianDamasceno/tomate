@@ -1,0 +1,46 @@
+name: tomate
+version: "0.1.0"
+summary: Pomodoro timer desktop app
+description: |
+  Tomate is a Pomodoro timer desktop app built with GPUI.
+base: core24
+grade: stable
+confinement: strict
+
+platforms:
+  amd64:
+  arm64:
+
+apps:
+  tomate:
+    command: bin/tomate
+    desktop: usr/share/applications/tomate.desktop
+    extensions: [gnome]
+    plugs:
+      - audio-playback
+      - opengl
+
+parts:
+  tomate:
+    plugin: rust
+    source: .
+    build-packages:
+      - pkg-config
+      - libxkbcommon-dev
+      - libxkbcommon-x11-dev
+      - libwayland-dev
+      - libxcb1-dev
+      - libfontconfig1-dev
+      - libvulkan-dev
+      - libpulse-dev
+    stage-packages:
+      - libvulkan1
+      - libpulse0
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libxcb1
+    override-build: |
+      craftctl default
+      install -Dm644 assets/tomate.desktop "$CRAFT_PART_INSTALL/usr/share/applications/tomate.desktop"
+      install -Dm644 assets/tomate.svg "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/scalable/apps/tomate.svg"
+      install -Dm644 assets/tomate-512.png "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/512x512/apps/tomate.png"
