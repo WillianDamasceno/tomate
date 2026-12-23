@@ -278,6 +278,7 @@ struct Editor {
     selected: usize,
     recording: Option<usize>,
     copied: Option<&'static str>,
+    config_prefix: Option<&'static str>,
     failed: bool,
 }
 
@@ -341,6 +342,7 @@ impl Tomate {
                     selected: 0,
                     recording: None,
                     copied: None,
+                    config_prefix: None,
                     failed: false,
                 }
             })
@@ -478,6 +480,8 @@ impl Render for Editor {
         };
         let content = div()
             .size_full()
+            .flex()
+            .flex_col()
             .font_family("Noto Sans")
             .text_size(px(14.))
             .text_color(rgb(theme.text))
@@ -573,6 +577,8 @@ impl Render for Editor {
                     .p(px(18.))
                     .flex()
                     .flex_col()
+                    .flex_1()
+                    .min_h_0()
                     .gap(px(10.))
                     .child(
                         group()
@@ -608,6 +614,7 @@ impl Render for Editor {
                                             editor.tab = tab;
                                             editor.recording = None;
                                             editor.copied = None;
+                                            editor.config_prefix = None;
                                             cx.notify();
                                         }))
                                         .child(label)
@@ -892,6 +899,67 @@ impl Render for Editor {
                     })
                     .when(self.tab == Tab::Cli, |body| {
                         let copied = self.copied;
+                        let cli_row = |id: &'static str,
+                                       display: &'static str,
+                                       desc: &'static str,
+                                       on_copy: fn(&mut Editor) -> String| {
+                            let is_copied = copied == Some(id);
+                            div()
+                                .id(id)
+                                .role(Role::Button)
+                                .aria_label(format!("Copy {display}"))
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(8.))
+                                .min_h(px(36.))
+                                .px(px(10.))
+                                .py(px(5.))
+                                .rounded(px(8.))
+                                .cursor_pointer()
+                                .hover(move |d| d.bg(rgb(theme.hover)))
+                                .on_click(cx.listener(move |editor, _, _, cx| {
+                                    let text = on_copy(editor);
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                                    editor.copied = Some(id);
+                                    cx.notify();
+                                    let wait = cx
+                                        .background_executor()
+                                        .timer(std::time::Duration::from_millis(1500));
+                                    cx.spawn(async move |this, cx| {
+                                        wait.await;
+                                        let _ = this.update(cx, |editor, cx| {
+                                            if editor.copied == Some(id) {
+                                                editor.copied = None;
+                                                cx.notify();
+                                            }
+                                        });
+                                    })
+                                    .detach();
+                                }))
+                                .child(
+                                    div()
+                                        .px(px(7.))
+                                        .py(px(2.))
+                                        .rounded(px(5.))
+                                        .bg(rgb(theme.control))
+                                        .font_family("monospace")
+                                        .text_size(px(12.))
+                                        .flex_shrink_0()
+                                        .child(display),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(rgb(if is_copied {
+                                            theme.highlight
+                                        } else {
+                                            theme.muted
+                                        }))
+                                        .text_right()
+                                        .child(if is_copied { "Copied!" } else { desc }),
+                                )
+                        };
                         let cmd_row = |cmd: &'static str, desc: &'static str| {
                             let is_copied = copied == Some(cmd);
                             div()
@@ -909,6 +977,7 @@ impl Render for Editor {
                                 .cursor_pointer()
                                 .hover(move |d| d.bg(rgb(theme.hover)))
                                 .on_click(cx.listener(move |editor, _, _, cx| {
+                                    editor.config_prefix = None;
                                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(
                                         cmd.to_string(),
                                     ));
@@ -951,54 +1020,174 @@ impl Render for Editor {
                                         .child(if is_copied { "Copied!" } else { desc }),
                                 )
                         };
-                        body.child(
+                        let flag_row = |display: &'static str,
+                                        flag: &'static str,
+                                        desc: &'static str| {
+                            let is_copied = copied == Some(flag);
                             div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child("Timer commands"),
-                        )
-                        .child(group().children([
-                            cmd_row("tomate start", "Start or resume"),
-                            cmd_row("tomate pause", "Pause running timer"),
-                            cmd_row("tomate toggle", "Start, pause, or resume"),
-                            cmd_row("tomate reset", "Reset current session"),
-                            cmd_row("tomate skip", "Start next session"),
-                        ]))
-                        .child(
-                            div()
-                                .mt(px(4.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child("Window & app"),
-                        )
-                        .child(group().children([
-                            cmd_row("tomate -b", "Launch in background"),
-                            cmd_row("tomate show", "Show timer window"),
-                            cmd_row("tomate hide", "Hide without quitting"),
-                            cmd_row("tomate preferences", "Open Preferences"),
-                            cmd_row("tomate dev on|off", "Toggle developer controls"),
-                            cmd_row("tomate quit", "Exit Tomate"),
-                        ]))
-                        .child(
-                            div()
-                                .mt(px(4.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child("Configuration"),
-                        )
-                        .child(
-                            group()
-                                .child(cmd_row("tomate config get", "Print preferences JSON"))
-                                .child(cmd_row("tomate config set", "Update saved settings"))
+                                .id(flag)
+                                .role(Role::Button)
+                                .aria_label(format!("Copy {flag}"))
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(8.))
+                                .min_h(px(36.))
+                                .px(px(10.))
+                                .py(px(5.))
+                                .rounded(px(8.))
+                                .cursor_pointer()
+                                .hover(move |d| d.bg(rgb(theme.hover)))
+                                .on_click(cx.listener(move |editor, _, _, cx| {
+                                    let text = match editor.config_prefix {
+                                        Some(prefix) => format!("{prefix} {flag}"),
+                                        None => flag.to_string(),
+                                    };
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                                    editor.copied = Some(flag);
+                                    cx.notify();
+                                    let wait = cx
+                                        .background_executor()
+                                        .timer(std::time::Duration::from_millis(1500));
+                                    cx.spawn(async move |this, cx| {
+                                        wait.await;
+                                        let _ = this.update(cx, |editor, cx| {
+                                            if editor.copied == Some(flag) {
+                                                editor.copied = None;
+                                                cx.notify();
+                                            }
+                                        });
+                                    })
+                                    .detach();
+                                }))
                                 .child(
                                     div()
-                                        .px(px(10.))
-                                        .pb(px(8.))
-                                        .pt(px(2.))
-                                        .text_size(px(11.))
-                                        .text_color(rgb(theme.muted))
+                                        .px(px(7.))
+                                        .py(px(2.))
+                                        .rounded(px(5.))
+                                        .bg(rgb(theme.control))
                                         .font_family("monospace")
-                                        .child(
-                                            "--focus --short-break --long-break --background --show-on-completion --chime --notifications --auto-transition --persist-timer --color-scheme",
-                                        ),
-                                ),
+                                        .text_size(px(12.))
+                                        .flex_shrink_0()
+                                        .child(display),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(rgb(if is_copied {
+                                            theme.highlight
+                                        } else {
+                                            theme.muted
+                                        }))
+                                        .text_right()
+                                        .child(if is_copied { "Copied!" } else { desc }),
+                                )
+                        };
+                        body.child(
+                            div()
+                                .id("cli-scroll")
+                                .flex_1()
+                                .min_h_0()
+                                .overflow_y_scroll()
+                                .flex()
+                                .flex_col()
+                                .gap(px(10.))
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child("Timer commands"),
+                                )
+                                .child(group().children([
+                                    cmd_row("tomate start", "Start or resume"),
+                                    cmd_row("tomate pause", "Pause running timer"),
+                                    cmd_row("tomate toggle", "Start, pause, or resume"),
+                                    cmd_row("tomate reset", "Reset current session"),
+                                    cmd_row("tomate skip", "Start next session"),
+                                ]))
+                                .child(
+                                    div()
+                                        .mt(px(4.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child("Window & app"),
+                                )
+                                .child(group().children([
+                                    cmd_row("tomate -b", "Launch in background"),
+                                    cmd_row("tomate show", "Show timer window"),
+                                    cmd_row("tomate hide", "Hide without quitting"),
+                                    cmd_row("tomate preferences", "Open Preferences"),
+                                    cmd_row("tomate dev on|off", "Toggle developer controls"),
+                                    cmd_row("tomate quit", "Exit Tomate"),
+                                ]))
+                                .child(
+                                    div()
+                                        .mt(px(4.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child("Configuration"),
+                                )
+                                .child(group().children([
+                                    cli_row(
+                                        "tomate config get",
+                                        "tomate config get",
+                                        "Print preferences JSON",
+                                        |editor| {
+                                            editor.config_prefix = Some("tomate config get");
+                                            "tomate config get".to_string()
+                                        },
+                                    ),
+                                    cli_row(
+                                        "tomate config set",
+                                        "tomate config set",
+                                        "Update saved settings",
+                                        |editor| {
+                                            editor.config_prefix = Some("tomate config set");
+                                            "tomate config set".to_string()
+                                        },
+                                    ),
+                                ]))
+                                .child(group().children([
+                                    flag_row("--focus 25", "--focus", "Focus minutes (1–99)"),
+                                    flag_row(
+                                        "--short-break 5",
+                                        "--short-break",
+                                        "Short break (1–99)",
+                                    ),
+                                    flag_row(
+                                        "--long-break 15",
+                                        "--long-break",
+                                        "Long break (1–99)",
+                                    ),
+                                    flag_row("--chime true", "--chime", "Completion chime"),
+                                    flag_row(
+                                        "--notifications true",
+                                        "--notifications",
+                                        "Desktop notifications",
+                                    ),
+                                    flag_row(
+                                        "--show-on-completion true",
+                                        "--show-on-completion",
+                                        "Show on completion",
+                                    ),
+                                    flag_row(
+                                        "--background true",
+                                        "--background",
+                                        "Keep in background",
+                                    ),
+                                    flag_row(
+                                        "--auto-transition true",
+                                        "--auto-transition",
+                                        "Auto-start next",
+                                    ),
+                                    flag_row(
+                                        "--persist-timer true",
+                                        "--persist-timer",
+                                        "Persist on restart",
+                                    ),
+                                    flag_row(
+                                        "--color-scheme system",
+                                        "--color-scheme",
+                                        "light | dark | system",
+                                    ),
+                                ])),
                         )
                     })
                     .when(self.tab != Tab::Cli, |body| {
