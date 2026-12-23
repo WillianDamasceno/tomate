@@ -1463,6 +1463,7 @@ impl Render for Editor {
                                 .role(Role::Button)
                                 .aria_label("Reset to defaults")
                                 .h(px(38.))
+                                .flex_shrink_0()
                                 .rounded(px(10.))
                                 .flex()
                                 .items_center()
