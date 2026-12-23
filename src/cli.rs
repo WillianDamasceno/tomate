@@ -73,6 +73,8 @@ pub struct Patch {
     short_break: Option<u8>,
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=99))]
     long_break: Option<u8>,
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=12))]
+    sessions: Option<u8>,
     #[arg(long)]
     background: Option<bool>,
     #[arg(long)]
@@ -100,6 +102,9 @@ impl Patch {
             if let Some(minutes) = replacement {
                 *value = minutes;
             }
+        }
+        if let Some(value) = self.sessions {
+            prefs.sessions_before_long_break = value;
         }
         if let Some(value) = self.background {
             prefs.keep_running_in_background = value;

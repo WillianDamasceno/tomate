@@ -172,17 +172,23 @@ pub fn view(
                                 .map(|action| control(theme, action, timer, compact, cx)),
                         ),
                 )
-                .child(
+                .child({
+                    let sessions = timer.sessions_before_long_break();
                     div()
                         .flex()
                         .flex_col()
                         .w(px(96.))
                         .gap(px(4.))
                         .id("cycle-progress")
-                        .aria_label(format!("Cycle progress: {:.0}%", cycle * 25.))
-                        .child(div().flex().gap(px(4.)).children((0..3).map(track)))
-                        .child(div().flex().child(track(3))),
-                ),
+                        .aria_label(format!(
+                            "Cycle progress: {:.0}%",
+                            cycle / sessions as f32 * 100.
+                        ))
+                        .when(sessions > 1, |d| {
+                            d.child(div().flex().gap(px(4.)).children((0..sessions - 1).map(track)))
+                        })
+                        .child(div().flex().child(track(sessions - 1)))
+                }),
         )
 }
 

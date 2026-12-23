@@ -387,10 +387,11 @@ fn main() -> std::io::Result<()> {
             let background = cli.background;
             let preferences = preferences::Preferences::load();
             let timer = if preferences.persist_timer {
-                Countdown::load(preferences.minutes)
+                Countdown::load(preferences.minutes, preferences.sessions_before_long_break)
             } else {
                 let mut timer = Countdown::default();
                 timer.set_minutes(preferences.minutes);
+                timer.set_sessions_before_long_break(preferences.sessions_before_long_break);
                 timer
             };
             let (tray, events) = tray::start(tray::Snapshot::new(&timer));

@@ -11,6 +11,7 @@ use std::{
 };
 
 pub const DEFAULT_MINUTES: [u8; 3] = [25, 5, 15];
+pub const DEFAULT_SESSIONS: u8 = 4;
 const MODES: [&str; 3] = ["Focus", "Short break", "Long break"];
 const PLAY_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M6 4Q6 2 8 3L21 11Q22 12 21 13L8 21Q6 22 6 20Z" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"#;
 const RESET_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 4V10H9 M3 10A9 9 0 1 1 4 17" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"#;
@@ -167,6 +168,7 @@ impl Shortcuts {
 pub struct Preferences {
     pub color_scheme: ColorScheme,
     pub minutes: [u8; 3],
+    pub sessions_before_long_break: u8,
     pub chime: bool,
     pub notifications: bool,
     pub show_on_completion: bool,
@@ -181,6 +183,7 @@ impl Default for Preferences {
         Self {
             color_scheme: ColorScheme::System,
             minutes: DEFAULT_MINUTES,
+            sessions_before_long_break: DEFAULT_SESSIONS,
             chime: true,
             notifications: false,
             show_on_completion: true,
@@ -209,6 +212,9 @@ impl Preferences {
             if !(1..=99).contains(value) {
                 *value = default;
             }
+        }
+        if !(1..=12).contains(&settings.sessions_before_long_break) {
+            settings.sessions_before_long_break = DEFAULT_SESSIONS;
         }
         Ok(settings)
     }
@@ -288,6 +294,8 @@ impl Tomate {
             self.preferences.keep_running_in_background && !prefs.keep_running_in_background;
         self.preferences = prefs;
         self.timer.set_minutes(self.preferences.minutes);
+        self.timer
+            .set_sessions_before_long_break(self.preferences.sessions_before_long_break);
         if self.preferences.persist_timer {
             if let Err(error) = self.timer.save(std::time::Instant::now()) {
                 eprintln!("Could not save timer state: {error}");
@@ -325,7 +333,7 @@ impl Tomate {
         }
         let app = cx.weak_entity();
         let draft = self.preferences.clone();
-        let dimensions = size(px(410.), px(822.));
+        let dimensions = size(px(410.), px(868.));
         let options = crate::window_frame::options(cx, dimensions, dimensions);
         let task = cx.open_window(options, move |window, cx| {
             window.set_window_title("Tomate Preferences");
@@ -377,12 +385,16 @@ impl Editor {
                 let value = &mut self.draft.minutes[row];
                 *value = value.saturating_add_signed(delta).clamp(1, 99);
             }
-            3 => self.draft.chime = !self.draft.chime,
-            4 => self.draft.notifications = !self.draft.notifications,
-            5 => self.draft.show_on_completion = !self.draft.show_on_completion,
-            6 => self.draft.keep_running_in_background = !self.draft.keep_running_in_background,
-            7 => self.draft.auto_transition = !self.draft.auto_transition,
-            8 => self.draft.persist_timer = !self.draft.persist_timer,
+            3 => {
+                let value = &mut self.draft.sessions_before_long_break;
+                *value = value.saturating_add_signed(delta).clamp(1, 12);
+            }
+            4 => self.draft.chime = !self.draft.chime,
+            5 => self.draft.notifications = !self.draft.notifications,
+            6 => self.draft.show_on_completion = !self.draft.show_on_completion,
+            7 => self.draft.keep_running_in_background = !self.draft.keep_running_in_background,
+            8 => self.draft.auto_transition = !self.draft.auto_transition,
+            9 => self.draft.persist_timer = !self.draft.persist_timer,
             _ => unreachable!(),
         }
         cx.notify();
@@ -426,7 +438,8 @@ impl Render for Editor {
                 .child(label)
         };
         let defaults = Preferences::default();
-        let durations_default = self.draft.minutes == defaults.minutes;
+        let durations_default = self.draft.minutes == defaults.minutes
+            && self.draft.sessions_before_long_break == defaults.sessions_before_long_break;
         let behavior_default = self.draft.chime == defaults.chime
             && self.draft.notifications == defaults.notifications
             && self.draft.show_on_completion == defaults.show_on_completion
@@ -521,9 +534,9 @@ impl Render for Editor {
                 match e.keystroke.key.as_str() {
                     "escape" => window.remove_window(),
                     "enter" if !e.is_held => editor.save(window, cx),
-                    "up" => editor.selected = (i + 9) % 10,
-                    "down" | "tab" => editor.selected = (i + 1) % 10,
-                    "left" | "right" | "space" if i == 9 && !e.is_held => {
+                    "up" => editor.selected = (i + 10) % 11,
+                    "down" | "tab" => editor.selected = (i + 1) % 11,
+                    "left" | "right" | "space" if i == 10 && !e.is_held => {
                         let options = ColorScheme::OPTIONS;
                         let index = options
                             .iter()
@@ -532,9 +545,9 @@ impl Render for Editor {
                         let offset = if e.keystroke.key == "left" { 2 } else { 1 };
                         editor.draft.color_scheme = options[(index + offset) % options.len()].0;
                     }
-                    "left" if i < 3 => editor.change(i, -1, cx),
-                    "right" if i < 3 => editor.change(i, 1, cx),
-                    "space" if (3..=8).contains(&i) && !e.is_held => editor.change(i, 0, cx),
+                    "left" if i < 4 => editor.change(i, -1, cx),
+                    "right" if i < 4 => editor.change(i, 1, cx),
+                    "space" if (4..=9).contains(&i) && !e.is_held => editor.change(i, 0, cx),
                     _ => return,
                 }
                 cx.notify();
@@ -627,42 +640,80 @@ impl Render for Editor {
                             "Timer durations",
                             "Reset timer durations",
                             durations_default,
-                            |prefs| prefs.minutes = DEFAULT_MINUTES,
+                            |prefs| {
+                                prefs.minutes = DEFAULT_MINUTES;
+                                prefs.sessions_before_long_break = DEFAULT_SESSIONS;
+                            },
                         ))
                     .child(
-                        group().children(MODES.into_iter().enumerate().map(|(i, label)| {
-                            let step = |delta: i8, symbol: &'static str| {
-                                div()
-                                    .id((symbol, i))
-                                    .role(Role::Button)
-                                    .aria_label(format!("{label} {symbol}"))
-                                    .size(px(30.))
-                                    .rounded_full()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .text_size(px(18.))
-                                    .bg(rgb(theme.control))
-                                    .hover(move |d| d.bg(rgb(theme.hover)))
-                                    .on_click(cx.listener(move |editor, _, _, cx| {
-                                        editor.change(i, delta, cx)
-                                    }))
-                                    .child(symbol)
-                            };
-                            row(i).child(label).child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .child(step(-1, "−"))
-                                    .child(
-                                        div()
-                                            .w(px(72.))
-                                            .text_center()
-                                            .child(format!("{} min", self.draft.minutes[i])),
-                                    )
-                                    .child(step(1, "+")),
-                            )
-                        })),
+                        group()
+                            .children(MODES.into_iter().enumerate().map(|(i, label)| {
+                                let step = |delta: i8, symbol: &'static str| {
+                                    div()
+                                        .id((symbol, i))
+                                        .role(Role::Button)
+                                        .aria_label(format!("{label} {symbol}"))
+                                        .size(px(30.))
+                                        .rounded_full()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_size(px(18.))
+                                        .bg(rgb(theme.control))
+                                        .hover(move |d| d.bg(rgb(theme.hover)))
+                                        .on_click(cx.listener(move |editor, _, _, cx| {
+                                            editor.change(i, delta, cx)
+                                        }))
+                                        .child(symbol)
+                                };
+                                row(i).child(label).child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .child(step(-1, "−"))
+                                        .child(
+                                            div()
+                                                .w(px(72.))
+                                                .text_center()
+                                                .child(format!("{} min", self.draft.minutes[i])),
+                                        )
+                                        .child(step(1, "+")),
+                                )
+                            }))
+                            .child({
+                                let label = "Sessions before long break";
+                                let step = |delta: i8, symbol: &'static str| {
+                                    div()
+                                        .id((symbol, 3usize))
+                                        .role(Role::Button)
+                                        .aria_label(format!("{label} {symbol}"))
+                                        .size(px(30.))
+                                        .rounded_full()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_size(px(18.))
+                                        .bg(rgb(theme.control))
+                                        .hover(move |d| d.bg(rgb(theme.hover)))
+                                        .on_click(cx.listener(move |editor, _, _, cx| {
+                                            editor.change(3, delta, cx)
+                                        }))
+                                        .child(symbol)
+                                };
+                                row(3).child(label).child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .child(step(-1, "−"))
+                                        .child(
+                                            div().w(px(72.)).text_center().child(format!(
+                                                "{}",
+                                                self.draft.sessions_before_long_break
+                                            )),
+                                        )
+                                        .child(step(1, "+")),
+                                )
+                            }),
                     )
                     .child(
                         section_header(
@@ -704,13 +755,13 @@ impl Render for Editor {
                             .into_iter()
                             .enumerate()
                             .map(|(i, (label, on))| {
-                                row(i + 3)
+                                row(i + 4)
                                     .id(label)
                                     .role(Role::Switch)
                                     .aria_label(label)
                                     .aria_toggled(on.into())
                                     .on_click(cx.listener(move |editor, _, _, cx| {
-                                        editor.change(i + 3, 0, cx)
+                                        editor.change(i + 4, 0, cx)
                                     }))
                                     .child(label)
                                     .child(
@@ -810,7 +861,7 @@ impl Render for Editor {
                         group()
                             .flex()
                             .gap(px(4.))
-                            .when(self.selected == 9, |d| d.border_color(rgb(theme.highlight)))
+                            .when(self.selected == 10, |d| d.border_color(rgb(theme.highlight)))
                             .children(ColorScheme::OPTIONS.map(|(scheme, label)| {
                                 let active = self.draft.color_scheme == scheme;
                                 div()
@@ -831,7 +882,7 @@ impl Render for Editor {
                                     })
                                     .when(!active, |d| d.hover(move |d| d.bg(rgb(theme.hover))))
                                     .on_click(cx.listener(move |editor, _, _, cx| {
-                                        editor.selected = 9;
+                                        editor.selected = 10;
                                         editor.draft.color_scheme = scheme;
                                         cx.notify();
                                     }))
@@ -1156,6 +1207,11 @@ impl Render for Editor {
                                         "--long-break",
                                         "Long break (1–99)",
                                     ),
+                                    flag_row(
+                                        "--sessions 4",
+                                        "--sessions",
+                                        "Sessions before long break (1–12)",
+                                    ),
                                     flag_row("--chime true", "--chime", "Completion chime"),
                                     flag_row(
                                         "--notifications true",
@@ -1241,6 +1297,7 @@ mod tests {
         let changed = Preferences {
             color_scheme: ColorScheme::Dark,
             minutes: [1, 99, 17],
+            sessions_before_long_break: 6,
             chime: false,
             notifications: true,
             show_on_completion: false,

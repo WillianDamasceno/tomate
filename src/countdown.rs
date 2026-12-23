@@ -36,6 +36,7 @@ pub struct Countdown {
     state: State,
     speed: u32,
     minutes: [u8; 3],
+    sessions_before_long_break: usize,
     active_duration: Option<Duration>,
     previous_focus: Duration,
 }
@@ -48,6 +49,7 @@ impl Default for Countdown {
             state: State::Ready,
             speed: 1,
             minutes: crate::preferences::DEFAULT_MINUTES,
+            sessions_before_long_break: crate::preferences::DEFAULT_SESSIONS as usize,
             active_duration: None,
             previous_focus: Duration::ZERO,
         }
@@ -137,15 +139,18 @@ impl Countdown {
     fn from_snapshot(
         snapshot: Snapshot,
         minutes: [u8; 3],
+        sessions_before_long_break: u8,
         now: Instant,
         wall_now: SystemTime,
     ) -> Self {
+        let sessions = (sessions_before_long_break as usize).max(1);
         let mut timer = Self {
-            round: snapshot.round.min(3),
+            round: snapshot.round.min(sessions - 1),
             on_break: snapshot.on_break,
             state: State::Ready,
             speed: 1,
             minutes,
+            sessions_before_long_break: sessions,
             active_duration: snapshot
                 .active_duration_ms
                 .filter(|&ms| ms > 0)
@@ -205,6 +210,7 @@ impl Countdown {
     fn read(
         path: &Path,
         minutes: [u8; 3],
+        sessions_before_long_break: u8,
         now: Instant,
         wall_now: SystemTime,
     ) -> io::Result<Self> {
@@ -212,12 +218,19 @@ impl Countdown {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 let mut timer = Self::default();
                 timer.set_minutes(minutes);
+                timer.set_sessions_before_long_break(sessions_before_long_break);
                 return Ok(timer);
             }
             result => result?,
         };
         let snapshot: Snapshot = serde_json::from_slice(&bytes)?;
-        Ok(Self::from_snapshot(snapshot, minutes, now, wall_now))
+        Ok(Self::from_snapshot(
+            snapshot,
+            minutes,
+            sessions_before_long_break,
+            now,
+            wall_now,
+        ))
     }
 
     pub fn save(&self, now: Instant) -> io::Result<()> {
@@ -231,13 +244,22 @@ impl Countdown {
         }
     }
 
-    pub fn load(minutes: [u8; 3]) -> Self {
+    pub fn load(minutes: [u8; 3], sessions_before_long_break: u8) -> Self {
         Self::state_path()
-            .and_then(|path| Self::read(&path, minutes, Instant::now(), SystemTime::now()))
+            .and_then(|path| {
+                Self::read(
+                    &path,
+                    minutes,
+                    sessions_before_long_break,
+                    Instant::now(),
+                    SystemTime::now(),
+                )
+            })
             .unwrap_or_else(|error| {
                 eprintln!("Could not load timer state, starting fresh: {error}");
                 let mut timer = Self::default();
                 timer.set_minutes(minutes);
+                timer.set_sessions_before_long_break(sessions_before_long_break);
                 timer
             })
     }
@@ -255,17 +277,30 @@ impl Countdown {
     }
 
     fn break_minutes(&self) -> u64 {
-        self.minutes[if self.round == 3 { 2 } else { 1 }] as u64
+        self.minutes[if self.round + 1 >= self.sessions_before_long_break {
+            2
+        } else {
+            1
+        }] as u64
     }
 
     pub fn set_minutes(&mut self, minutes: [u8; 3]) {
         self.minutes = minutes;
     }
 
+    pub fn set_sessions_before_long_break(&mut self, sessions: u8) {
+        self.sessions_before_long_break = (sessions as usize).max(1);
+        self.round = self.round.min(self.sessions_before_long_break - 1);
+    }
+
+    pub fn sessions_before_long_break(&self) -> usize {
+        self.sessions_before_long_break
+    }
+
     pub fn label(&self) -> &'static str {
         match (self.on_break, self.round) {
             (false, _) => "Focus",
-            (true, 3) => "Long break",
+            (true, r) if r + 1 >= self.sessions_before_long_break => "Long break",
             _ => "Short break",
         }
     }
@@ -274,6 +309,7 @@ impl Countdown {
         let mut next = Self {
             round: self.round,
             on_break: self.on_break,
+            sessions_before_long_break: self.sessions_before_long_break,
             ..Default::default()
         };
         next.advance();
@@ -350,7 +386,7 @@ impl Countdown {
 
     fn advance(&mut self) {
         if self.on_break {
-            self.round = (self.round + 1) % 4;
+            self.round = (self.round + 1) % self.sessions_before_long_break;
         } else {
             self.previous_focus = self.duration();
         }
@@ -624,7 +660,7 @@ mod tests {
 
         let restored_at = Instant::now();
         let wall_later = wall_start + Duration::from_secs(120);
-        let restored = Countdown::read(&path, [25, 5, 15], restored_at, wall_later).unwrap();
+        let restored = Countdown::read(&path, [25, 5, 15], 4, restored_at, wall_later).unwrap();
         assert!(restored.running());
         assert_eq!(restored.label(), "Focus");
         assert_eq!(restored.remaining(restored_at), Duration::from_secs(22 * 60));
@@ -646,6 +682,7 @@ mod tests {
         let restored = Countdown::read(
             &path,
             [1, 5, 15],
+            4,
             restored_at,
             wall_start + Duration::from_secs(120),
         )
@@ -672,6 +709,7 @@ mod tests {
         let restored = Countdown::read(
             &path,
             [50, 10, 20],
+            4,
             restored_at,
             wall_start + Duration::from_secs(3600),
         )
@@ -690,11 +728,28 @@ mod tests {
         let now = Instant::now();
         let wall = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
 
-        let fresh = Countdown::read(&path, [30, 6, 18], now, wall).unwrap();
+        let fresh = Countdown::read(&path, [30, 6, 18], 4, now, wall).unwrap();
         assert!(!fresh.running());
         assert_eq!(fresh.remaining(now), Duration::from_secs(30 * 60));
 
         fs::write(&path, "not valid json").unwrap();
-        assert!(Countdown::read(&path, [25, 5, 15], now, wall).is_err());
+        assert!(Countdown::read(&path, [25, 5, 15], 4, now, wall).is_err());
+    }
+
+    #[test]
+    fn configurable_sessions_before_long_break() {
+        let mut timer = Countdown::default();
+        timer.set_sessions_before_long_break(2);
+        let now = Instant::now();
+        for (expected_label, expected_minutes) in [
+            ("Short break", 5),
+            ("Focus", 25),
+            ("Long break", 15),
+            ("Focus", 25),
+        ] {
+            timer.apply(Skip, now);
+            assert_eq!(timer.label(), expected_label);
+            assert_eq!(timer.remaining(now), Duration::from_secs(expected_minutes * 60));
+        }
     }
 }
