@@ -1,6 +1,6 @@
 use gpui::{
-    App, Context, CursorStyle, FontWeight, MouseButton, ResizeEdge, Window, WindowDecorations,
-    WindowOptions, div, prelude::*, px, rgb, size,
+    App, Context, CursorStyle, FontWeight, MouseButton, ResizeEdge, Window,
+    WindowBackgroundAppearance, WindowDecorations, WindowOptions, div, prelude::*, px, rgb, size,
 };
 
 struct Tomate;
@@ -57,6 +57,8 @@ fn control(
 impl Render for Tomate {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let maximized = window.is_maximized();
+        let floating = !maximized && !window.is_fullscreen();
+        let radius = px(if floating { 12. } else { 0. });
         let square = || {
             div()
                 .size(px(10.))
@@ -78,6 +80,7 @@ impl Render for Tomate {
             .relative()
             .h(px(48.))
             .bg(rgb(0xfafafa))
+            .rounded_t(radius)
             .border_b_1()
             .border_color(rgb(0xdcdcdc))
             .text_color(rgb(0x292929))
@@ -133,8 +136,9 @@ impl Render for Tomate {
             .relative()
             .size_full()
             .bg(rgb(0xf7f7f7))
+            .rounded(radius)
             .child(title_bar)
-            .when(!maximized && !window.is_fullscreen(), |root| {
+            .when(floating, |root| {
                 use ResizeEdge::*;
                 root.children(
                     [
@@ -160,6 +164,7 @@ fn main() {
         let window = cx.open_window(
             WindowOptions {
                 titlebar: None,
+                window_background: WindowBackgroundAppearance::Transparent,
                 window_decorations: Some(WindowDecorations::Client),
                 window_min_size: Some(size(px(320.), px(120.))),
                 ..Default::default()
