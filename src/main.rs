@@ -4,6 +4,7 @@ mod menu;
 mod preferences;
 mod theme;
 mod timer;
+mod tray;
 mod window_frame;
 use countdown::{Action, Countdown};
 use std::time::Instant;
@@ -13,7 +14,11 @@ use gpui::{App, Context, FontWeight, MouseButton, Window, div, prelude::*, px, r
 struct Tomate {
     menu: menu::Menu,
     preferences: preferences::Preferences,
-    main_window: gpui::AnyWindowHandle,
+    main_window: Option<gpui::AnyWindowHandle>,
+    opening: bool,
+    tray: std::sync::mpsc::Sender<tray::Snapshot>,
+    tray_available: bool,
+    return_to_background: bool,
     dev_mode: bool,
     focus: gpui::FocusHandle,
     timer: Countdown,
@@ -30,10 +35,8 @@ impl Tomate {
         if update.just_completed {
             self.menu = menu::Menu::Closed;
             if self.preferences.show_on_completion {
-                let handle = self.main_window;
-                cx.defer(move |cx| {
-                    let _ = handle.update(cx, |_, window, _| window.activate_window());
-                });
+                self.return_to_background = self.main_window.is_none() && self.can_hide();
+                self.show_timer(cx);
             }
             if self.preferences.chime {
                 cx.background_executor()
@@ -45,6 +48,17 @@ impl Tomate {
                     .detach();
             }
         }
+        if action == Some(Action::Confirm) && self.return_to_background {
+            self.return_to_background = false;
+            if self.can_hide()
+                && let Some(handle) = self.main_window
+            {
+                cx.defer(move |cx| {
+                    let _ = handle.update(cx, |_, window, _| window.remove_window());
+                });
+            }
+        }
+        self.sync_tray();
         self.wakeup = update.delay.map(|delay| {
             let wait = cx.background_executor().timer(delay);
             cx.spawn(async move |this, cx| {
@@ -204,43 +218,134 @@ impl Render for Tomate {
     }
 }
 
-fn main() {
-    gpui_platform::application().run(|cx: &mut App| {
-        let window = cx.open_window(
-            window_frame::options(cx, size(px(528.), px(488.)), size(px(288.), px(308.))),
-            |window, cx| {
-                window.set_window_title("Tomate");
-                let main_window = window.window_handle();
-                cx.on_window_closed(move |cx, id| {
-                    if id == main_window.window_id() {
+impl Tomate {
+    fn can_hide(&self) -> bool {
+        self.preferences.keep_running_in_background && self.tray_available
+    }
+
+    fn sync_tray(&self) {
+        let _ = self.tray.send(tray::Snapshot::new(&self.timer));
+    }
+
+    fn show_timer(&mut self, cx: &mut Context<Self>) {
+        if let Some(handle) = self.main_window {
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, _| window.activate_window());
+            });
+            return;
+        }
+        if self.opening {
+            return;
+        }
+        self.opening = true;
+        let entity = cx.entity();
+        let options = window_frame::options(cx, size(px(528.), px(488.)), size(px(288.), px(308.)));
+        let task = cx.open_window(options, move |window, cx| {
+            window.set_window_title("Tomate");
+            entity.update(cx, |app, cx| {
+                app.main_window = Some(window.window_handle());
+                app.opening = false;
+                cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+                    .detach();
+                window.focus(&app.focus, cx);
+            });
+            entity
+        });
+        cx.spawn(async move |this, cx| {
+            if let Err(error) = task.await {
+                eprintln!("Could not open Tomate: {error}");
+                let _ = this.update(cx, |app, cx| {
+                    app.opening = false;
+                    if !app.tray_available {
                         cx.quit();
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn tray_command(&mut self, command: tray::Command, cx: &mut Context<Self>) {
+        use tray::Command;
+        match command {
+            Command::Available(available) => {
+                self.tray_available = available;
+                if !available {
+                    self.return_to_background = false;
+                    if self.main_window.is_none() {
+                        self.show_timer(cx);
+                    }
+                }
+            }
+            Command::Show => {
+                self.return_to_background = false;
+                self.show_timer(cx);
+            }
+            Command::Preferences => self.open_preferences(cx),
+            Command::Timer(action) => self.act(action, cx),
+            Command::Quit => cx.quit(),
+        }
+    }
+}
+
+fn main() {
+    gpui_platform::application()
+        .with_quit_mode(gpui::QuitMode::Explicit)
+        .run(|cx: &mut App| {
+            let background = std::env::args_os().skip(1).any(|arg| arg == "--background");
+            let preferences = preferences::Preferences::load();
+            let mut timer = Countdown::default();
+            timer.set_minutes(preferences.minutes);
+            let (tray, events) = tray::start(tray::Snapshot::new(&timer));
+            let app = cx.new(|cx| Tomate {
+                focus: cx.focus_handle(),
+                menu: menu::Menu::Closed,
+                dev_mode: false,
+                timer,
+                preferences,
+                tray,
+                main_window: None,
+                opening: false,
+                tray_available: false,
+                return_to_background: false,
+                wakeup: None,
+            });
+            // Keep the timer entity alive independently of its windows.
+            let owner = app.clone();
+            cx.on_window_closed(move |cx, id| {
+                owner.update(cx, |app, cx| {
+                    if app
+                        .main_window
+                        .is_some_and(|handle| handle.window_id() == id)
+                    {
+                        app.main_window = None;
+                        app.menu = menu::Menu::Closed;
+                        app.return_to_background = false;
+                        if !app.can_hide() {
+                            cx.quit();
+                        }
+                    }
+                });
+            })
+            .detach();
+            app.update(cx, |app, cx| {
+                if !background {
+                    app.show_timer(cx);
+                }
+                cx.spawn(async move |this, cx| {
+                    while let Ok(command) = events.recv().await {
+                        if this
+                            .update(cx, |app, cx| app.tray_command(command, cx))
+                            .is_err()
+                        {
+                            break;
+                        }
                     }
                 })
                 .detach();
-                let preferences = preferences::Preferences::load();
-                let mut timer = Countdown::default();
-                timer.set_minutes(preferences.minutes);
-                cx.new(|cx| {
-                    cx.observe_window_appearance(window, |_, _, cx| cx.notify())
-                        .detach();
-                    let focus = cx.focus_handle();
-                    window.focus(&focus, cx);
-                    Tomate {
-                        focus,
-                        menu: menu::Menu::Closed,
-                        dev_mode: false,
-                        timer,
-                        preferences,
-                        main_window,
-                        wakeup: None,
-                    }
-                })
-            },
-        );
-        cx.spawn(async move |_| {
-            window.await.expect("failed to open Tomate window");
-        })
-        .detach();
-        cx.activate(true);
-    });
+            });
+            if !background {
+                cx.activate(true);
+            }
+        });
 }

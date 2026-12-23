@@ -87,7 +87,7 @@ pub fn view(
     let digits = (width.min(height + 48.) * 0.22).clamp(64., 112.);
     let gap = (height * 0.065).clamp(12., 34.);
     let now = Instant::now();
-    let seconds = timer.remaining(now).as_nanos().div_ceil(1_000_000_000);
+
     let progress = timer.progress(now);
     let cycle = timer.cycle_progress(now);
     let fill = |fraction: f32| {
@@ -140,7 +140,7 @@ pub fn view(
                                 .text_size(px(digits))
                                 .line_height(px(digits))
                                 .font_weight(FontWeight::BOLD)
-                                .child(format!("{:02}:{:02}", seconds / 60, seconds % 60)),
+                                .child(timer.display_time(now)),
                         ),
                 )
                 .child(

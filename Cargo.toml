@@ -7,9 +7,12 @@ edition = "2024"
 hot-reload = ["gpui/hot-reload"]
 
 [dependencies]
+async-channel = "2"
 dirs = "6"
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+ksni = { version = "0.3.8", features = ["ayatana", "blocking"] }
 libpulse-binding = "2.30.1"
 libpulse-simple-binding = "2.29.0"
 serde = { version = "1", features = ["derive"] }

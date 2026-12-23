@@ -107,6 +107,11 @@ impl Countdown {
         }
     }
 
+    pub fn display_time(&self, now: Instant) -> String {
+        let seconds = self.remaining(now).as_nanos().div_ceil(1_000_000_000);
+        format!("{:02}:{:02}", seconds / 60, seconds % 60)
+    }
+
     pub fn progress(&self, now: Instant) -> f32 {
         1. - self.remaining(now).as_secs_f32() / self.duration().as_secs_f32()
     }

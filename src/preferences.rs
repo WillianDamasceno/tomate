@@ -20,6 +20,7 @@ pub struct Preferences {
     pub minutes: [u8; 3],
     pub chime: bool,
     pub show_on_completion: bool,
+    pub keep_running_in_background: bool,
 }
 
 impl Default for Preferences {
@@ -29,6 +30,7 @@ impl Default for Preferences {
             minutes: DEFAULT_MINUTES,
             chime: true,
             show_on_completion: true,
+            keep_running_in_background: false,
         }
     }
 }
@@ -92,7 +94,7 @@ impl Tomate {
         }
         let app = cx.weak_entity();
         let draft = self.preferences;
-        let dimensions = size(px(410.), px(540.));
+        let dimensions = size(px(410.), px(586.));
         let options = crate::window_frame::options(cx, dimensions, dimensions);
         let task = cx.open_window(options, move |window, cx| {
             window.set_window_title("Tomate Preferences");
@@ -130,6 +132,13 @@ impl Editor {
         let _ = self.app.update(cx, |app, cx| {
             app.preferences = self.draft;
             app.timer.set_minutes(self.draft.minutes);
+            app.sync_tray();
+            if !self.draft.keep_running_in_background {
+                app.return_to_background = false;
+                if app.main_window.is_none() {
+                    app.show_timer(cx);
+                }
+            }
             cx.notify();
         });
         window.remove_window();
@@ -143,6 +152,7 @@ impl Editor {
                 *value = value.saturating_add_signed(delta).clamp(1, 99);
             }
             3 => self.draft.chime = !self.draft.chime,
+            5 => self.draft.keep_running_in_background = !self.draft.keep_running_in_background,
             4 => self.draft.show_on_completion = !self.draft.show_on_completion,
             _ => unreachable!(),
         }
@@ -198,9 +208,9 @@ impl Render for Editor {
                 match e.keystroke.key.as_str() {
                     "escape" => window.remove_window(),
                     "enter" if !e.is_held => editor.save(window, cx),
-                    "up" => editor.selected = (i + 5) % 6,
-                    "down" | "tab" => editor.selected = (i + 1) % 6,
-                    "left" | "right" | "space" if i == 5 && !e.is_held => {
+                    "up" => editor.selected = (i + 6) % 7,
+                    "down" | "tab" => editor.selected = (i + 1) % 7,
+                    "left" | "right" | "space" if i == 6 && !e.is_held => {
                         let options = ColorScheme::OPTIONS;
                         let index = options
                             .iter()
@@ -299,13 +309,17 @@ impl Render for Editor {
                         div()
                             .mt(px(4.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("When a session ends"),
+                            .child("Behavior"),
                     )
                     .child(
                         group().children(
                             [
                                 ("Play a chime", self.draft.chime),
-                                ("Bring Tomate to the front", self.draft.show_on_completion),
+                                ("Show timer on completion", self.draft.show_on_completion),
+                                (
+                                    "Keep running in background",
+                                    self.draft.keep_running_in_background,
+                                ),
                             ]
                             .into_iter()
                             .enumerate()
@@ -348,7 +362,7 @@ impl Render for Editor {
                         group()
                             .flex()
                             .gap(px(4.))
-                            .when(self.selected == 5, |d| d.border_color(rgb(theme.highlight)))
+                            .when(self.selected == 6, |d| d.border_color(rgb(theme.highlight)))
                             .children(ColorScheme::OPTIONS.map(|(scheme, label)| {
                                 let active = self.draft.color_scheme == scheme;
                                 div()
@@ -369,7 +383,7 @@ impl Render for Editor {
                                     })
                                     .when(!active, |d| d.hover(move |d| d.bg(rgb(theme.hover))))
                                     .on_click(cx.listener(move |editor, _, _, cx| {
-                                        editor.selected = 5;
+                                        editor.selected = 6;
                                         editor.draft.color_scheme = scheme;
                                         cx.notify();
                                     }))
@@ -403,6 +417,7 @@ mod tests {
             minutes: [1, 99, 17],
             chime: false,
             show_on_completion: false,
+            keep_running_in_background: true,
         };
         changed.write(&path).unwrap();
         assert_eq!(Preferences::read(&path).unwrap(), changed);
