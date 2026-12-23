@@ -12,7 +12,7 @@ mod window_frame;
 use countdown::{Action, Countdown};
 use std::time::Instant;
 
-use gpui::{App, Context, FontWeight, MouseButton, Window, div, prelude::*, px, rgb, size};
+use gpui::{App, Context, FontWeight, MouseButton, Window, div, prelude::*, px, rgb, size, svg};
 
 struct Tomate {
     menu: menu::Menu,
@@ -80,6 +80,8 @@ impl Tomate {
         cx.notify();
     }
 }
+
+const CLOSE_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><path d="M2 2 10 10M10 2 2 10" stroke="black" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>"#;
 
 fn control(
     theme: &'static theme::Palette,
@@ -177,10 +179,12 @@ impl Render for Tomate {
                     .child(control(
                         theme,
                         "Close",
-                        div()
-                            .text_size(px(19.))
-                            .font_weight(FontWeight::BOLD)
-                            .child("×"),
+                        // A drawn cross stays centered; the "×" glyph sits off-center
+                        // because of the font's side bearings and baseline.
+                        svg()
+                            .data(CLOSE_ICON.as_bytes())
+                            .text_color(rgb(theme.text))
+                            .size(px(12.)),
                         Window::remove_window,
                     )),
             );
