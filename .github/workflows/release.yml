@@ -24,7 +24,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Linux build dependencies
         run: |
@@ -57,7 +57,7 @@ jobs:
         run: cargo generate-rpm
 
       - name: Upload package artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tomate-linux-${{ matrix.arch }}
           path: |
@@ -87,14 +87,14 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Build Snap
         id: snapcraft
         uses: snapcore/action-build@v1
 
       - name: Upload .snap artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tomate-snap-${{ matrix.arch }}
           path: ${{ steps.snapcraft.outputs.snap }}
@@ -120,7 +120,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Flatpak tooling
         run: |
@@ -144,7 +144,7 @@ jobs:
           flatpak build-bundle flatpak-repo tomate-${{ matrix.arch }}.flatpak io.github.WillianDamasceno.Tomate
 
       - name: Upload .flatpak artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tomate-flatpak-${{ matrix.arch }}
           path: tomate-${{ matrix.arch }}.flatpak
