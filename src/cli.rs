@@ -1,4 +1,4 @@
-use crate::{Action, Tomate, preferences::Preferences, theme::ColorScheme};
+use crate::{Action, Tomate, chime::ChimeSound, preferences::Preferences, theme::ColorScheme};
 use clap::{Parser, Subcommand};
 use gpui::Context;
 use std::io;
@@ -81,6 +81,8 @@ pub struct Patch {
     show_on_completion: Option<bool>,
     #[arg(long)]
     chime: Option<bool>,
+    #[arg(long, value_enum)]
+    chime_sound: Option<ChimeSound>,
     #[arg(long)]
     notifications: Option<bool>,
     #[arg(long)]
@@ -114,6 +116,9 @@ impl Patch {
         }
         if let Some(value) = self.chime {
             prefs.chime = value;
+        }
+        if let Some(value) = self.chime_sound {
+            prefs.chime_sound = value;
         }
         if let Some(value) = self.notifications {
             prefs.notifications = value;

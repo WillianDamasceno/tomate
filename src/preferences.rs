@@ -1,4 +1,5 @@
 use crate::Tomate;
+use crate::chime::ChimeSound;
 use crate::theme::ColorScheme;
 use gpui::{
     Context, FocusHandle, FontWeight, MouseButton, Role, WeakEntity, Window, div, prelude::*, px,
@@ -170,6 +171,7 @@ pub struct Preferences {
     pub minutes: [u8; 3],
     pub sessions_before_long_break: u8,
     pub chime: bool,
+    pub chime_sound: ChimeSound,
     pub notifications: bool,
     pub show_on_completion: bool,
     pub keep_running_in_background: bool,
@@ -185,6 +187,7 @@ impl Default for Preferences {
             minutes: DEFAULT_MINUTES,
             sessions_before_long_break: DEFAULT_SESSIONS,
             chime: true,
+            chime_sound: ChimeSound::Chime,
             notifications: false,
             show_on_completion: true,
             keep_running_in_background: false,
@@ -333,7 +336,7 @@ impl Tomate {
         }
         let app = cx.weak_entity();
         let draft = self.preferences.clone();
-        let dimensions = size(px(410.), px(868.));
+        let dimensions = size(px(410.), px(912.));
         let options = crate::window_frame::options(cx, dimensions, dimensions);
         let task = cx.open_window(options, move |window, cx| {
             window.set_window_title("Tomate Preferences");
@@ -441,6 +444,7 @@ impl Render for Editor {
         let durations_default = self.draft.minutes == defaults.minutes
             && self.draft.sessions_before_long_break == defaults.sessions_before_long_break;
         let behavior_default = self.draft.chime == defaults.chime
+            && self.draft.chime_sound == defaults.chime_sound
             && self.draft.notifications == defaults.notifications
             && self.draft.show_on_completion == defaults.show_on_completion
             && self.draft.keep_running_in_background == defaults.keep_running_in_background
@@ -724,6 +728,7 @@ impl Render for Editor {
                             |prefs| {
                                 let d = Preferences::default();
                                 prefs.chime = d.chime;
+                                prefs.chime_sound = d.chime_sound;
                                 prefs.notifications = d.notifications;
                                 prefs.show_on_completion = d.show_on_completion;
                                 prefs.keep_running_in_background = d.keep_running_in_background;
@@ -796,13 +801,14 @@ impl Render for Editor {
                                                         .cursor_pointer()
                                                         .bg(rgb(theme.control))
                                                         .hover(move |d| d.bg(rgb(theme.hover)))
-                                                        .on_click(move |_, _, cx| {
+                                                        .on_click(cx.listener(move |editor, _, _, cx| {
                                                             cx.stop_propagation();
                                                             if i == 0 {
+                                                                let sound = editor.draft.chime_sound;
                                                                 cx.background_executor()
-                                                                    .spawn(async {
+                                                                    .spawn(async move {
                                                                         if let Err(error) =
-                                                                            crate::chime::play()
+                                                                            crate::chime::play(sound)
                                                                         {
                                                                             eprintln!(
                                                                                 "Could not play completion chime: {error}"
@@ -816,7 +822,7 @@ impl Render for Editor {
                                                                     "This is how Tomate will notify you when a session ends.".into(),
                                                                 );
                                                             }
-                                                        })
+                                                        }))
                                                         .child(
                                                             svg()
                                                                 .data(PLAY_ICON.as_bytes())
@@ -844,8 +850,43 @@ impl Render for Editor {
                                                     ),
                                             ),
                                     )
-                            }),
-                        ),
+                            }))
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap(px(4.))
+                                    .px(px(4.))
+                                    .pb(px(4.))
+                                    .children(ChimeSound::OPTIONS.map(|(sound, label)| {
+                                        let active = self.draft.chime_sound == sound;
+                                        div()
+                                            .id(("chime-sound", sound as usize))
+                                            .role(Role::RadioButton)
+                                            .aria_label(label)
+                                            .aria_toggled(active.into())
+                                            .flex()
+                                            .flex_1()
+                                            .items_center()
+                                            .justify_center()
+                                            .h(px(32.))
+                                            .rounded(px(7.))
+                                            .text_size(px(12.))
+                                            .cursor_pointer()
+                                            .when(active, |d| {
+                                                d.bg(rgb(theme.selected))
+                                                    .text_color(rgb(theme.highlight))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                            })
+                                            .when(!active, |d| {
+                                                d.hover(move |d| d.bg(rgb(theme.hover)))
+                                            })
+                                            .on_click(cx.listener(move |editor, _, _, cx| {
+                                                editor.draft.chime_sound = sound;
+                                                cx.notify();
+                                            }))
+                                            .child(label)
+                                    })),
+                            ),
                     )
                     .child(
                         section_header(
@@ -1214,6 +1255,11 @@ impl Render for Editor {
                                     ),
                                     flag_row("--chime true", "--chime", "Completion chime"),
                                     flag_row(
+                                        "--chime-sound chime",
+                                        "--chime-sound",
+                                        "chime | bell | digital | soft",
+                                    ),
+                                    flag_row(
                                         "--notifications true",
                                         "--notifications",
                                         "Desktop notifications",
@@ -1299,6 +1345,7 @@ mod tests {
             minutes: [1, 99, 17],
             sessions_before_long_break: 6,
             chime: false,
+            chime_sound: ChimeSound::Bell,
             notifications: true,
             show_on_completion: false,
             keep_running_in_background: true,
