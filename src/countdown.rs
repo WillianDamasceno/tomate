@@ -1,4 +1,9 @@
-use std::time::{Duration, Instant};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Action {
@@ -54,7 +59,182 @@ pub struct Update {
     pub just_completed: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+enum SavedState {
+    Ready,
+    Running {
+        #[serde(rename = "leftMs")]
+        left_ms: u64,
+        #[serde(rename = "savedAtMs")]
+        saved_at_ms: u64,
+    },
+    Paused {
+        #[serde(rename = "leftMs")]
+        left_ms: u64,
+    },
+    Complete,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Snapshot {
+    round: usize,
+    on_break: bool,
+    state: SavedState,
+    active_duration_ms: Option<u64>,
+    previous_focus_ms: u64,
+}
+
+fn unix_millis(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_millis()
+        .min(u64::MAX as u128) as u64
+}
+
+fn duration_millis(duration: Duration) -> u64 {
+    duration.as_millis().min(u64::MAX as u128) as u64
+}
+
 impl Countdown {
+    fn state_path() -> io::Result<PathBuf> {
+        dirs::state_dir()
+            .or_else(dirs::data_local_dir)
+            .or_else(dirs::config_dir)
+            .map(|dir| dir.join("tomate/state.json"))
+            .ok_or_else(|| io::Error::other("No state directory"))
+    }
+
+    fn snapshot(&self, now: Instant, wall_now: SystemTime) -> Snapshot {
+        let state = match self.state {
+            State::Ready => SavedState::Ready,
+            State::Running { .. } => {
+                let left_ms = duration_millis(self.remaining(now));
+                if left_ms == 0 {
+                    SavedState::Complete
+                } else {
+                    SavedState::Running {
+                        left_ms,
+                        saved_at_ms: unix_millis(wall_now),
+                    }
+                }
+            }
+            State::Paused(left) => SavedState::Paused {
+                left_ms: duration_millis(left),
+            },
+            State::Complete => SavedState::Complete,
+        };
+        Snapshot {
+            round: self.round,
+            on_break: self.on_break,
+            state,
+            active_duration_ms: self.active_duration.map(duration_millis),
+            previous_focus_ms: duration_millis(self.previous_focus),
+        }
+    }
+
+    fn from_snapshot(
+        snapshot: Snapshot,
+        minutes: [u8; 3],
+        now: Instant,
+        wall_now: SystemTime,
+    ) -> Self {
+        let mut timer = Self {
+            round: snapshot.round.min(3),
+            on_break: snapshot.on_break,
+            state: State::Ready,
+            speed: 1,
+            minutes,
+            active_duration: snapshot
+                .active_duration_ms
+                .filter(|&ms| ms > 0)
+                .map(Duration::from_millis),
+            previous_focus: Duration::from_millis(snapshot.previous_focus_ms),
+        };
+        timer.state = match snapshot.state {
+            SavedState::Ready => {
+                timer.active_duration = None;
+                State::Ready
+            }
+            SavedState::Running {
+                left_ms,
+                saved_at_ms,
+            } => {
+                let elapsed_ms = unix_millis(wall_now).saturating_sub(saved_at_ms);
+                let remaining_ms = left_ms.saturating_sub(elapsed_ms);
+                if remaining_ms == 0 {
+                    State::Complete
+                } else {
+                    if timer.active_duration.is_none() {
+                        timer.active_duration = Some(timer.duration());
+                    }
+                    State::Running {
+                        since: now,
+                        left: Duration::from_millis(remaining_ms),
+                    }
+                }
+            }
+            SavedState::Paused { left_ms } => {
+                if left_ms == 0 {
+                    State::Complete
+                } else {
+                    if timer.active_duration.is_none() {
+                        timer.active_duration = Some(timer.duration());
+                    }
+                    State::Paused(Duration::from_millis(left_ms))
+                }
+            }
+            SavedState::Complete => State::Complete,
+        };
+        timer
+    }
+
+    fn write(&self, path: &Path, now: Instant, wall_now: SystemTime) -> io::Result<()> {
+        let dir = path
+            .parent()
+            .ok_or_else(|| io::Error::other("Missing state directory"))?;
+        fs::create_dir_all(dir)?;
+        let file = tempfile::NamedTempFile::new_in(dir)?;
+        serde_json::to_writer_pretty(file.as_file(), &self.snapshot(now, wall_now))?;
+        file.as_file().sync_all()?;
+        file.persist(path)?;
+        Ok(())
+    }
+
+    fn read(
+        path: &Path,
+        minutes: [u8; 3],
+        now: Instant,
+        wall_now: SystemTime,
+    ) -> io::Result<Self> {
+        let bytes = match fs::read(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                let mut timer = Self::default();
+                timer.set_minutes(minutes);
+                return Ok(timer);
+            }
+            result => result?,
+        };
+        let snapshot: Snapshot = serde_json::from_slice(&bytes)?;
+        Ok(Self::from_snapshot(snapshot, minutes, now, wall_now))
+    }
+
+    pub fn save(&self, now: Instant) -> io::Result<()> {
+        self.write(&Self::state_path()?, now, SystemTime::now())
+    }
+
+    pub fn load(minutes: [u8; 3]) -> Self {
+        Self::state_path()
+            .and_then(|path| Self::read(&path, minutes, Instant::now(), SystemTime::now()))
+            .unwrap_or_else(|error| {
+                eprintln!("Could not load timer state, starting fresh: {error}");
+                let mut timer = Self::default();
+                timer.set_minutes(minutes);
+                timer
+            })
+    }
+
     pub fn update(&mut self, action: Option<Action>, now: Instant) -> Update {
         let was_complete = self.complete();
         if let Some(action) = action {
@@ -420,5 +600,94 @@ mod tests {
         timer.apply(Confirm, end);
         timer.apply(SubtractMinute, end);
         assert_eq!(timer.display_time(end + Duration::from_secs(1)), "03:44");
+    }
+
+    #[test]
+    fn running_timer_persists_and_accounts_for_elapsed_wall_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tomate/state.json");
+        let start = Instant::now();
+        let wall_start = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+
+        let mut timer = Countdown::default();
+        timer.apply(Toggle, start);
+        timer
+            .write(&path, start + Duration::from_secs(60), wall_start)
+            .unwrap();
+
+        let restored_at = Instant::now();
+        let wall_later = wall_start + Duration::from_secs(120);
+        let restored = Countdown::read(&path, [25, 5, 15], restored_at, wall_later).unwrap();
+        assert!(restored.running());
+        assert_eq!(restored.label(), "Focus");
+        assert_eq!(restored.remaining(restored_at), Duration::from_secs(22 * 60));
+    }
+
+    #[test]
+    fn running_timer_that_finishes_while_closed_restores_as_complete() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.json");
+        let start = Instant::now();
+        let wall_start = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+
+        let mut timer = Countdown::default();
+        timer.set_minutes([1, 5, 15]);
+        timer.apply(Toggle, start);
+        timer.write(&path, start, wall_start).unwrap();
+
+        let restored_at = Instant::now();
+        let restored = Countdown::read(
+            &path,
+            [1, 5, 15],
+            restored_at,
+            wall_start + Duration::from_secs(120),
+        )
+        .unwrap();
+        assert!(restored.complete());
+        assert_eq!(restored.remaining(restored_at), Duration::ZERO);
+        assert_eq!(restored.next_label(), "Short break");
+    }
+
+    #[test]
+    fn paused_timer_persists_without_elapsing_and_keeps_cycle_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.json");
+        let now = Instant::now();
+        let wall_start = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+
+        let mut timer = Countdown::default();
+        timer.apply(Toggle, now);
+        timer.apply(Skip, now);
+        timer.apply(Toggle, now + Duration::from_secs(60));
+        timer.write(&path, now + Duration::from_secs(60), wall_start).unwrap();
+
+        let restored_at = Instant::now();
+        let restored = Countdown::read(
+            &path,
+            [50, 10, 20],
+            restored_at,
+            wall_start + Duration::from_secs(3600),
+        )
+        .unwrap();
+        assert!(!restored.running());
+        assert!(restored.can_reset());
+        assert_eq!(restored.label(), "Short break");
+        assert_eq!(restored.remaining(restored_at), Duration::from_secs(240));
+        assert!((restored.cycle_progress(restored_at) - 26. / 30.).abs() < 1e-5);
+    }
+
+    #[test]
+    fn missing_and_corrupt_state_files_are_handled_cleanly() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.json");
+        let now = Instant::now();
+        let wall = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+
+        let fresh = Countdown::read(&path, [30, 6, 18], now, wall).unwrap();
+        assert!(!fresh.running());
+        assert_eq!(fresh.remaining(now), Duration::from_secs(30 * 60));
+
+        fs::write(&path, "not valid json").unwrap();
+        assert!(Countdown::read(&path, [25, 5, 15], now, wall).is_err());
     }
 }

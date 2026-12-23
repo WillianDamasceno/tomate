@@ -36,7 +36,13 @@ impl Tomate {
     }
 
     fn refresh(&mut self, action: Option<Action>, cx: &mut Context<Self>) {
-        let update = self.timer.update(action, Instant::now());
+        let now = Instant::now();
+        let update = self.timer.update(action, now);
+        if (action.is_some() || update.just_completed)
+            && let Err(error) = self.timer.save(now)
+        {
+            eprintln!("Could not save timer state: {error}");
+        }
         self.announcement = timer::announcement(
             &self.timer,
             action,
@@ -330,8 +336,7 @@ fn main() -> std::io::Result<()> {
         .run(move |cx: &mut App| {
             let background = cli.background;
             let preferences = preferences::Preferences::load();
-            let mut timer = Countdown::default();
-            timer.set_minutes(preferences.minutes);
+            let timer = Countdown::load(preferences.minutes);
             let (tray, events) = tray::start(tray::Snapshot::new(&timer));
             let app = cx.new(|cx| Tomate {
                 focus: cx.focus_handle(),
@@ -367,6 +372,7 @@ fn main() -> std::io::Result<()> {
             })
             .detach();
             app.update(cx, |app, cx| {
+                app.refresh(None, cx);
                 if !background {
                     app.show_timer(cx);
                 }
