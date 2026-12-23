@@ -1,7 +1,9 @@
+mod timer;
+
 use gpui::{
-    App, BoxShadow, Context, CursorStyle, Decorations, FontWeight, MouseButton, ResizeEdge, Window,
-    WindowBackgroundAppearance, WindowDecorations, WindowOptions, div, point, prelude::*, px, rgb,
-    rgba, size,
+    App, Bounds, BoxShadow, Context, CursorStyle, Decorations, FontWeight, MouseButton, ResizeEdge,
+    Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowOptions, div, point,
+    prelude::*, px, rgb, rgba, size,
 };
 
 struct Tomate;
@@ -138,6 +140,8 @@ impl Render for Tomate {
             );
 
         let frame = div()
+            .flex()
+            .flex_col()
             .relative()
             .size_full()
             .bg(rgb(0xf7f7f7))
@@ -152,6 +156,7 @@ impl Render for Tomate {
                 }])
             })
             .child(title_bar)
+            .child(timer::view(window.viewport_size(), inset))
             .when(floating, |root| {
                 use ResizeEdge::*;
                 root.children(
@@ -180,9 +185,14 @@ fn main() {
         let window = cx.open_window(
             WindowOptions {
                 titlebar: None,
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(560.), px(520.)),
+                    cx,
+                ))),
                 window_background: WindowBackgroundAppearance::Transparent,
                 window_decorations: Some(WindowDecorations::Client),
-                window_min_size: Some(size(px(320.), px(120.))),
+                window_min_size: Some(size(px(320.), px(340.))),
                 ..Default::default()
             },
             |window, cx| {
