@@ -1,4 +1,5 @@
 use crate::Tomate;
+use crate::theme::ColorScheme;
 use gpui::{
     Bounds, Context, FocusHandle, FontWeight, MouseButton, Role, WeakEntity, Window, WindowBounds,
     WindowOptions, div, prelude::*, px, rgb, size,
@@ -15,6 +16,7 @@ const MODES: [&str; 3] = ["Focus", "Short break", "Long break"];
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
+    pub color_scheme: ColorScheme,
     pub minutes: [u8; 3],
     pub chime: bool,
     pub show_on_completion: bool,
@@ -23,6 +25,7 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            color_scheme: ColorScheme::System,
             minutes: DEFAULT_MINUTES,
             chime: true,
             show_on_completion: true,
@@ -89,7 +92,7 @@ impl Tomate {
         }
         let app = cx.weak_entity();
         let draft = self.preferences;
-        let dimensions = size(px(410.), px(450.));
+        let dimensions = size(px(410.), px(540.));
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None, dimensions, cx,
@@ -102,6 +105,8 @@ impl Tomate {
         let task = cx.open_window(options, move |window, cx| {
             window.set_window_title("Tomate Preferences");
             cx.new(|cx| {
+                cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+                    .detach();
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
                 Editor {
@@ -154,7 +159,8 @@ impl Editor {
 }
 
 impl Render for Editor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.draft.color_scheme.palette(window.appearance());
         let row = |i: usize| {
             div()
                 .flex()
@@ -163,15 +169,15 @@ impl Render for Editor {
                 .h(px(46.))
                 .px(px(12.))
                 .rounded(px(9.))
-                .when(self.selected == i, |d| d.bg(rgb(0xeaf2fc)))
+                .when(self.selected == i, |d| d.bg(rgb(theme.selected)))
         };
         let group = || {
             div()
-                .bg(rgb(0xffffff))
+                .bg(rgb(theme.surface))
                 .rounded(px(12.))
                 .p(px(4.))
                 .border_1()
-                .border_color(rgb(0xe3e3e3))
+                .border_color(rgb(theme.border))
         };
         let button = |label: &'static str| {
             div()
@@ -191,8 +197,8 @@ impl Render for Editor {
             .size_full()
             .font_family("Noto Sans")
             .text_size(px(14.))
-            .text_color(rgb(0x252525))
-            .bg(rgb(0xf7f7f7))
+            .text_color(rgb(theme.text))
+            .bg(rgb(theme.background))
             .id("preferences")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|editor, e: &gpui::KeyDownEvent, window, cx| {
@@ -200,8 +206,17 @@ impl Render for Editor {
                 match e.keystroke.key.as_str() {
                     "escape" => window.remove_window(),
                     "enter" if !e.is_held => editor.save(window, cx),
-                    "up" => editor.selected = (i + 4) % 5,
-                    "down" | "tab" => editor.selected = (i + 1) % 5,
+                    "up" => editor.selected = (i + 5) % 6,
+                    "down" | "tab" => editor.selected = (i + 1) % 6,
+                    "left" | "right" | "space" if i == 5 && !e.is_held => {
+                        let options = ColorScheme::OPTIONS;
+                        let index = options
+                            .iter()
+                            .position(|(scheme, _)| *scheme == editor.draft.color_scheme)
+                            .unwrap();
+                        let offset = if e.keystroke.key == "left" { 2 } else { 1 };
+                        editor.draft.color_scheme = options[(index + offset) % options.len()].0;
+                    }
                     "left" if i < 3 => editor.change(i, -1, cx),
                     "right" if i < 3 => editor.change(i, 1, cx),
                     "space" if i >= 3 && !e.is_held => editor.change(i, 0, cx),
@@ -214,7 +229,7 @@ impl Render for Editor {
                     .relative()
                     .h(px(54.))
                     .border_b_1()
-                    .border_color(rgb(0xdcdcdc))
+                    .border_color(rgb(theme.border))
                     .child(
                         div()
                             .size_full()
@@ -230,8 +245,8 @@ impl Render for Editor {
                             .absolute()
                             .left(px(10.))
                             .top(px(10.))
-                            .bg(rgb(0xe7e7e7))
-                            .hover(|d| d.bg(rgb(0xdadada)))
+                            .bg(rgb(theme.control))
+                            .hover(move |d| d.bg(rgb(theme.hover)))
                             .on_click(|_, w, _| w.remove_window()),
                     )
                     .child(
@@ -239,8 +254,8 @@ impl Render for Editor {
                             .absolute()
                             .right(px(10.))
                             .top(px(10.))
-                            .bg(rgb(0x3078d4))
-                            .hover(|d| d.bg(rgb(0x2569bd)))
+                            .bg(rgb(theme.accent))
+                            .hover(move |d| d.bg(rgb(theme.accent_hover)))
                             .text_color(rgb(0xffffff))
                             .on_click(cx.listener(|editor, _, w, cx| editor.save(w, cx))),
                     ),
@@ -269,8 +284,8 @@ impl Render for Editor {
                                     .items_center()
                                     .justify_center()
                                     .text_size(px(18.))
-                                    .bg(rgb(0xe8e8e8))
-                                    .hover(|d| d.bg(rgb(0xdadada)))
+                                    .bg(rgb(theme.control))
+                                    .hover(move |d| d.bg(rgb(theme.hover)))
                                     .on_click(cx.listener(move |editor, _, _, cx| {
                                         editor.change(i, delta, cx)
                                     }))
@@ -322,8 +337,8 @@ impl Render for Editor {
                                             .h(px(24.))
                                             .p(px(3.))
                                             .rounded_full()
-                                            .bg(rgb(0xbdbdbd))
-                                            .when(on, |d| d.justify_end().bg(rgb(0x3078d4)))
+                                            .bg(rgb(theme.switch_off))
+                                            .when(on, |d| d.justify_end().bg(rgb(theme.accent)))
                                             .child(
                                                 div()
                                                     .rounded_full()
@@ -334,10 +349,48 @@ impl Render for Editor {
                             }),
                         ),
                     )
+                    .child(
+                        div()
+                            .mt(px(4.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Appearance"),
+                    )
+                    .child(
+                        group()
+                            .flex()
+                            .gap(px(4.))
+                            .when(self.selected == 5, |d| d.border_color(rgb(theme.highlight)))
+                            .children(ColorScheme::OPTIONS.map(|(scheme, label)| {
+                                let active = self.draft.color_scheme == scheme;
+                                div()
+                                    .id(label)
+                                    .role(Role::RadioButton)
+                                    .aria_label(label)
+                                    .aria_toggled(active.into())
+                                    .flex()
+                                    .flex_1()
+                                    .items_center()
+                                    .justify_center()
+                                    .h(px(36.))
+                                    .rounded(px(8.))
+                                    .when(active, |d| {
+                                        d.bg(rgb(theme.selected))
+                                            .text_color(rgb(theme.highlight))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                    })
+                                    .when(!active, |d| d.hover(move |d| d.bg(rgb(theme.hover))))
+                                    .on_click(cx.listener(move |editor, _, _, cx| {
+                                        editor.selected = 5;
+                                        editor.draft.color_scheme = scheme;
+                                        cx.notify();
+                                    }))
+                                    .child(label)
+                            })),
+                    )
                     .when(self.failed, |d| {
                         d.child(
                             div()
-                                .text_color(rgb(0xb3261e))
+                                .text_color(rgb(theme.error))
                                 .child("Could not save. Check folder permissions."),
                         )
                     }),
@@ -356,6 +409,7 @@ mod tests {
         assert_eq!(Preferences::read(&path).unwrap(), Preferences::default());
         Preferences::default().write(&path).unwrap();
         let changed = Preferences {
+            color_scheme: ColorScheme::Dark,
             minutes: [1, 99, 17],
             chime: false,
             show_on_completion: false,
@@ -371,6 +425,7 @@ mod tests {
         fs::write(&path, r#"{"minutes":[0,12,100],"chime":false}"#).unwrap();
         let settings = Preferences::read(&path).unwrap();
         assert_eq!(settings.minutes, [25, 12, 15]);
+        assert_eq!(settings.color_scheme, ColorScheme::System);
         assert!(!settings.chime);
         assert!(settings.show_on_completion);
         fs::write(&path, "broken").unwrap();

@@ -11,6 +11,7 @@ const RESET: &str = "M3 4V10H9 M3 10A9 9 0 1 1 4 17";
 const SKIP: &str = "M4 5L15 12L4 19Z M19 4V20";
 
 fn control(
+    theme: &'static crate::theme::Palette,
     action: Action,
     timer: &Countdown,
     compact: bool,
@@ -29,7 +30,7 @@ fn control(
     let primary = matches!(action, Action::Toggle | Action::Confirm);
     let disabled = (timer.complete() && action != Action::Confirm)
         || (action == Action::Reset && !timer.can_reset());
-    let color = rgb(if primary { 0xffffff } else { 0x242424 });
+    let color = rgb(if primary { 0xffffff } else { theme.text });
     let icon = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{path}" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"#
     );
@@ -40,7 +41,13 @@ fn control(
         .when(!disabled, |button| {
             button
                 .cursor_pointer()
-                .hover(move |style| style.bg(rgb(if primary { 0x2569bd } else { 0xdadada })))
+                .hover(move |style| {
+                    style.bg(rgb(if primary {
+                        theme.accent_hover
+                    } else {
+                        theme.hover
+                    }))
+                })
                 .on_click(cx.listener(move |app, _, _, cx| app.act(action, cx)))
         })
         .flex()
@@ -50,10 +57,12 @@ fn control(
         .h(px(44.))
         .rounded_full()
         .gap(px(if compact { 4. } else { 8. }))
-        .bg(rgb(0xe5e5e5))
+        .bg(rgb(theme.control))
         .text_color(color)
         .when(primary, |button| {
-            button.bg(rgb(0x3078d4)).font_weight(FontWeight::SEMIBOLD)
+            button
+                .bg(rgb(theme.accent))
+                .font_weight(FontWeight::SEMIBOLD)
         })
         .when(disabled, |button| button.opacity(0.5))
         .child(
@@ -66,6 +75,7 @@ fn control(
 }
 
 pub fn view(
+    theme: &'static crate::theme::Palette,
     timer: &Countdown,
     viewport: Size<Pixels>,
     inset: Pixels,
@@ -85,14 +95,14 @@ pub fn view(
             .h_full()
             .w(relative(fraction.clamp(0., 1.)))
             .rounded_full()
-            .bg(rgb(0x3078d4))
+            .bg(rgb(theme.accent))
     };
     let track = |index: usize| {
         div()
             .flex_1()
             .h(px(3.))
             .rounded_full()
-            .bg(rgb(0xd8d8d8))
+            .bg(rgb(theme.track))
             .child(fill(cycle - index as f32))
     };
 
@@ -104,7 +114,7 @@ pub fn view(
         .items_center()
         .px(px(if compact { 10. } else { 24. }))
         .font_family("Noto Sans")
-        .text_color(rgb(0x1e1e1e))
+        .text_color(rgb(theme.text))
         .child(
             div()
                 .flex()
@@ -138,7 +148,7 @@ pub fn view(
                         .w_full()
                         .h(px(8.))
                         .rounded_full()
-                        .bg(rgb(0xdadada))
+                        .bg(rgb(theme.track))
                         .id("timer-progress")
                         .aria_label(format!("Timer progress: {:.0}%", progress * 100.))
                         .child(fill(progress)),
@@ -151,7 +161,7 @@ pub fn view(
                         .text_size(px(if compact { 13. } else { 16. }))
                         .children(
                             [Action::Toggle, Action::Reset, Action::Skip]
-                                .map(|action| control(action, timer, compact, cx)),
+                                .map(|action| control(theme, action, timer, compact, cx)),
                         ),
                 )
                 .child(
@@ -169,6 +179,7 @@ pub fn view(
 }
 
 pub fn completion_dialog(
+    theme: &'static crate::theme::Palette,
     timer: &Countdown,
     radius: Pixels,
     cx: &Context<Tomate>,
@@ -198,10 +209,10 @@ pub fn completion_dialog(
                 .p(px(24.))
                 .rounded(px(18.))
                 .shadow_lg()
-                .bg(rgb(0xfafafa))
+                .bg(rgb(theme.header))
                 .font_family("Noto Sans")
                 .text_center()
-                .text_color(rgb(0x1e1e1e))
+                .text_color(rgb(theme.text))
                 .child(
                     div()
                         .text_size(px(21.))
@@ -212,10 +223,11 @@ pub fn completion_dialog(
                     div()
                         .mt(px(8.))
                         .text_size(px(14.))
-                        .text_color(rgb(0x535353))
+                        .text_color(rgb(theme.muted))
                         .child(message),
                 )
                 .child(div().mt(px(22.)).flex().w_full().child(control(
+                    theme,
                     Action::Confirm,
                     timer,
                     false,

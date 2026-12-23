@@ -2,6 +2,7 @@ mod chime;
 mod countdown;
 mod menu;
 mod preferences;
+mod theme;
 mod timer;
 use countdown::{Action, Countdown};
 use std::time::Instant;
@@ -88,6 +89,7 @@ fn resize_handle(edge: ResizeEdge) -> impl IntoElement {
 }
 
 fn control(
+    theme: &'static theme::Palette,
     label: &'static str,
     icon: impl IntoElement,
     action: fn(&mut Window),
@@ -100,15 +102,16 @@ fn control(
         .justify_center()
         .size(px(26.))
         .rounded_full()
-        .bg(rgb(0xe3e3e3))
-        .hover(|style| style.bg(rgb(0xd6d6d6)))
-        .active(|style| style.bg(rgb(0xcacaca)))
+        .bg(rgb(theme.control))
+        .hover(move |style| style.bg(rgb(theme.hover)))
+        .active(move |style| style.bg(rgb(theme.pressed)))
         .on_click(move |_, window, _| action(window))
         .child(icon)
 }
 
 impl Render for Tomate {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.preferences.color_scheme.palette(window.appearance());
         let maximized = window.is_maximized();
         let floating = !maximized && !window.is_fullscreen();
         let tiled = matches!(window.window_decorations(), Decorations::Client { tiling } if tiling.is_tiled());
@@ -120,7 +123,7 @@ impl Render for Tomate {
             div()
                 .size(px(10.))
                 .border_2()
-                .border_color(rgb(0x292929))
+                .border_color(rgb(theme.text))
                 .rounded(px(2.))
         };
         let maximize_icon = if maximized {
@@ -128,7 +131,13 @@ impl Render for Tomate {
                 .relative()
                 .size(px(12.))
                 .child(square().absolute().top_0().right_0())
-                .child(square().absolute().bottom_0().left_0().bg(rgb(0xe3e3e3)))
+                .child(
+                    square()
+                        .absolute()
+                        .bottom_0()
+                        .left_0()
+                        .bg(rgb(theme.control)),
+                )
         } else {
             square()
         };
@@ -137,11 +146,11 @@ impl Render for Tomate {
         let title_bar = div()
             .relative()
             .h(px(48.))
-            .bg(rgb(0xfafafa))
+            .bg(rgb(theme.header))
             .rounded_t(radius)
             .border_b_1()
-            .border_color(rgb(0xdcdcdc))
-            .text_color(rgb(0x292929))
+            .border_color(rgb(theme.border))
+            .text_color(rgb(theme.text))
             .font_family("Noto Sans")
             .child(
                 div()
@@ -160,7 +169,7 @@ impl Render for Tomate {
                     })
                     .child("Tomate"),
             )
-            .child(self.menu_button(compact, cx))
+            .child(self.menu_button(theme, compact, cx))
             .child(
                 div()
                     .absolute()
@@ -172,16 +181,19 @@ impl Render for Tomate {
                     .items_center()
                     .gap(px(12.))
                     .child(control(
+                        theme,
                         "Minimize",
-                        div().w(px(10.)).h(px(2.)).bg(rgb(0x292929)),
+                        div().w(px(10.)).h(px(2.)).bg(rgb(theme.text)),
                         |window| window.minimize_window(),
                     ))
                     .child(control(
+                        theme,
                         if maximized { "Restore" } else { "Maximize" },
                         maximize_icon,
                         |window| window.zoom_window(),
                     ))
                     .child(control(
+                        theme,
                         "Close",
                         div()
                             .text_size(px(19.))
@@ -211,7 +223,7 @@ impl Render for Tomate {
             .flex_col()
             .relative()
             .size_full()
-            .bg(rgb(0xf7f7f7))
+            .bg(rgb(theme.background))
             .rounded(radius)
             .when(show_shadow, |frame| {
                 frame.shadow(vec![BoxShadow {
@@ -223,12 +235,18 @@ impl Render for Tomate {
                 }])
             })
             .child(title_bar)
-            .child(timer::view(&self.timer, window.viewport_size(), inset, cx))
+            .child(timer::view(
+                theme,
+                &self.timer,
+                window.viewport_size(),
+                inset,
+                cx,
+            ))
             .when(self.menu != menu::Menu::Closed, |frame| {
-                frame.child(self.menu_overlay(compact, cx))
+                frame.child(self.menu_overlay(theme, compact, cx))
             })
             .when(self.timer.complete(), |frame| {
-                frame.child(timer::completion_dialog(&self.timer, radius, cx))
+                frame.child(timer::completion_dialog(theme, &self.timer, radius, cx))
             })
             .when(floating, |root| {
                 use ResizeEdge::*;
@@ -279,6 +297,8 @@ fn main() {
                 let mut timer = Countdown::default();
                 timer.set_minutes(preferences.minutes);
                 cx.new(|cx| {
+                    cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+                        .detach();
                     let focus = cx.focus_handle();
                     window.focus(&focus, cx);
                     Tomate {

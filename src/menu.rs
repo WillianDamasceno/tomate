@@ -44,7 +44,12 @@ impl Tomate {
         true
     }
 
-    pub fn menu_button(&self, compact: bool, cx: &Context<Self>) -> impl IntoElement {
+    pub fn menu_button(
+        &self,
+        theme: &'static crate::theme::Palette,
+        compact: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
         let open = self.menu != Menu::Closed;
         div()
             .id("app-menu")
@@ -63,33 +68,44 @@ impl Tomate {
             .items_center()
             .justify_center()
             .gap(px(3.))
-            .when(open, |d| d.bg(rgb(0xe3e3e3)))
-            .hover(|d| d.bg(rgb(0xe8e8e8)))
+            .when(open, |d| d.bg(rgb(theme.control)))
+            .hover(move |d| d.bg(rgb(theme.control)))
             .on_click(cx.listener(|app, _, _, cx| {
                 if !app.timer.complete() {
                     app.menu = Menu::Open(0);
                     cx.notify();
                 }
             }))
-            .children((0..3).map(|_| div().w(px(16.)).h(px(2.)).rounded_full().bg(rgb(0x333333))))
+            .children((0..3).map(|_| {
+                div()
+                    .w(px(16.))
+                    .h(px(2.))
+                    .rounded_full()
+                    .bg(rgb(theme.text))
+            }))
     }
 
-    pub fn menu_overlay(&self, compact: bool, cx: &Context<Self>) -> impl IntoElement {
+    pub fn menu_overlay(
+        &self,
+        theme: &'static crate::theme::Palette,
+        compact: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
         let panel = div()
             .absolute()
             .top(px(46.))
             .occlude()
             .when(compact, |d| d.left(px(8.)))
             .when(!compact, |d| d.right(px(112.)))
-            .bg(rgb(0xffffff))
+            .bg(rgb(theme.surface))
             .rounded(px(13.))
             .border_1()
-            .border_color(rgb(0xdcdcdc))
+            .border_color(rgb(theme.border))
             .shadow_lg()
             .p(px(6.))
             .text_size(px(14.))
             .font_family("Noto Sans")
-            .text_color(rgb(0x262626));
+            .text_color(rgb(theme.text));
         let panel = match self.menu {
             Menu::Closed => unreachable!(),
             Menu::Open(selected) => panel
@@ -100,7 +116,9 @@ impl Tomate {
                     |(i, label)| {
                         div()
                             .when(i == 1, |d| {
-                                d.child(div().h(px(1.)).my(px(4.)).mx(px(6.)).bg(rgb(0xe5e5e5)))
+                                d.child(
+                                    div().h(px(1.)).my(px(4.)).mx(px(6.)).bg(rgb(theme.control)),
+                                )
                             })
                             .child(
                                 div()
@@ -116,7 +134,7 @@ impl Tomate {
                                     .px(px(10.))
                                     .h(px(36.))
                                     .rounded(px(8.))
-                                    .when(selected == i, |d| d.bg(rgb(0xeeeeee)))
+                                    .when(selected == i, |d| d.bg(rgb(theme.hover)))
                                     .on_mouse_move(cx.listener(move |app, _, _, cx| {
                                         if app.menu != Menu::Open(i) {
                                             app.menu = Menu::Open(i);
@@ -128,7 +146,7 @@ impl Tomate {
                                     )
                                     .child(label)
                                     .when(i == 1 && self.dev_mode, |d| {
-                                        d.child(div().text_color(rgb(0x276bc4)).child("✓"))
+                                        d.child(div().text_color(rgb(theme.highlight)).child("✓"))
                                     }),
                             )
                     },
