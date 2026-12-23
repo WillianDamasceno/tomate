@@ -164,7 +164,7 @@ impl Tomate {
         }
         let app = cx.weak_entity();
         let draft = self.preferences;
-        let dimensions = size(px(410.), px(724.));
+        let dimensions = size(px(410.), px(774.));
         let options = crate::window_frame::options(cx, dimensions, dimensions);
         let task = cx.open_window(options, move |window, cx| {
             window.set_window_title("Tomate Preferences");
@@ -527,6 +527,30 @@ impl Render for Editor {
                                     .child(label)
                             })),
                     )
+                    .child({
+                        let is_default = self.draft == Preferences::default();
+                        div()
+                            .mt(px(4.))
+                            .id("reset-defaults")
+                            .role(Role::Button)
+                            .aria_label("Reset to defaults")
+                            .h(px(38.))
+                            .rounded(px(10.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(rgb(theme.control))
+                            .when(is_default, |d| d.opacity(0.5))
+                            .when(!is_default, |d| {
+                                d.cursor_pointer()
+                                    .hover(move |d| d.bg(rgb(theme.hover)))
+                                    .on_click(cx.listener(|editor, _, _, cx| {
+                                        editor.draft = Preferences::default();
+                                        cx.notify();
+                                    }))
+                            })
+                            .child("Reset to defaults")
+                    })
                     .when(self.failed, |d| {
                         d.child(
                             div()
