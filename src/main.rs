@@ -1,4 +1,7 @@
 mod chime;
+mod cli;
+mod instance;
+use clap::Parser;
 mod countdown;
 mod menu;
 mod preferences;
@@ -16,6 +19,7 @@ struct Tomate {
     preferences: preferences::Preferences,
     main_window: Option<gpui::AnyWindowHandle>,
     opening: bool,
+    hiding: bool,
     tray: std::sync::mpsc::Sender<tray::Snapshot>,
     tray_available: bool,
     return_to_background: bool,
@@ -292,11 +296,15 @@ impl Tomate {
     }
 }
 
-fn main() {
+fn main() -> std::io::Result<()> {
+    let cli = cli::Cli::parse();
+    let Some(requests) = instance::start(&cli)? else {
+        return Ok(());
+    };
     gpui_platform::application()
         .with_quit_mode(gpui::QuitMode::Explicit)
-        .run(|cx: &mut App| {
-            let background = std::env::args_os().skip(1).any(|arg| arg == "--background");
+        .run(move |cx: &mut App| {
+            let background = cli.background;
             let preferences = preferences::Preferences::load();
             let mut timer = Countdown::default();
             timer.set_minutes(preferences.minutes);
@@ -304,12 +312,13 @@ fn main() {
             let app = cx.new(|cx| Tomate {
                 focus: cx.focus_handle(),
                 menu: menu::Menu::Closed,
-                dev_mode: std::env::args_os().skip(1).any(|arg| arg == "--dev"),
+                dev_mode: false,
                 timer,
                 preferences,
                 tray,
                 main_window: None,
                 opening: false,
+                hiding: false,
                 tray_available: false,
                 return_to_background: false,
                 wakeup: None,
@@ -325,7 +334,7 @@ fn main() {
                         app.main_window = None;
                         app.menu = menu::Menu::Closed;
                         app.return_to_background = false;
-                        if !app.can_hide() {
+                        if !std::mem::take(&mut app.hiding) && !app.can_hide() {
                             cx.quit();
                         }
                     }
@@ -336,6 +345,23 @@ fn main() {
                 if !background {
                     app.show_timer(cx);
                 }
+                if let Err(error) = app.invoke(&cli, cx) {
+                    eprintln!("{error}");
+                }
+                cx.spawn(async move |this, cx| {
+                    while let Ok(request) = requests.recv().await {
+                        if this
+                            .update(cx, |app, cx| {
+                                let result = app.invoke(&request.cli, cx);
+                                request.reply(result);
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                })
+                .detach();
                 cx.spawn(async move |this, cx| {
                     while let Ok(command) = events.recv().await {
                         if this
@@ -352,4 +378,5 @@ fn main() {
                 cx.activate(true);
             }
         });
+    Ok(())
 }

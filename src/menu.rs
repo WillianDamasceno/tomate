@@ -14,12 +14,7 @@ impl Tomate {
         self.menu = Menu::Closed;
         match index {
             0 => self.open_preferences(cx),
-            1 => {
-                self.dev_mode = !self.dev_mode;
-                if !self.dev_mode {
-                    self.act(Action::ResetSpeed, cx);
-                }
-            }
+            1 => self.set_dev_mode(!self.dev_mode, cx),
             2 => self.act(Action::SubtractMinute, cx),
             _ => unreachable!(),
         }

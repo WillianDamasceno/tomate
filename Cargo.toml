@@ -8,6 +8,7 @@ hot-reload = ["gpui/hot-reload"]
 
 [dependencies]
 async-channel = "2"
+clap = { version = "4", features = ["derive"] }
 dirs = "6"
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }

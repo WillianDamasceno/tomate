@@ -56,13 +56,19 @@ impl Preferences {
         Ok(settings)
     }
 
+    pub fn save(&self) -> io::Result<()> {
+        self.write(&Self::path()?)
+    }
+
+    pub fn try_load() -> io::Result<Self> {
+        Self::read(&Self::path()?)
+    }
+
     pub fn load() -> Self {
-        Self::path()
-            .and_then(|path| Self::read(&path))
-            .unwrap_or_else(|error| {
-                eprintln!("Could not load preferences, using defaults: {error}");
-                Self::default()
-            })
+        Self::try_load().unwrap_or_else(|error| {
+            eprintln!("Could not load preferences, using defaults: {error}");
+            Self::default()
+        })
     }
 
     fn write(&self, path: &Path) -> io::Result<()> {
@@ -87,6 +93,30 @@ struct Editor {
 }
 
 impl Tomate {
+    pub fn apply_preferences(&mut self, prefs: Preferences, cx: &mut Context<Self>) {
+        let restore =
+            self.preferences.keep_running_in_background && !prefs.keep_running_in_background;
+        self.preferences = prefs;
+        self.timer.set_minutes(prefs.minutes);
+        self.sync_tray();
+        if restore {
+            self.return_to_background = false;
+            if self.main_window.is_none() {
+                self.show_timer(cx);
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn patch_editor(&self, patch: &crate::cli::Patch, cx: &mut Context<Self>) {
+        if let Some(handle) = cx.windows().iter().find_map(|h| h.downcast::<Editor>()) {
+            let _ = handle.update(cx, |editor, _, cx| {
+                patch.apply(&mut editor.draft);
+                cx.notify();
+            });
+        }
+    }
+
     pub fn open_preferences(&self, cx: &mut Context<Self>) {
         if let Some(handle) = cx.windows().iter().find_map(|h| h.downcast::<Editor>()) {
             let _ = handle.update(cx, |_, window, _| window.activate_window());
@@ -123,23 +153,14 @@ impl Tomate {
 
 impl Editor {
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Err(error) = Preferences::path().and_then(|path| self.draft.write(&path)) {
+        if let Err(error) = self.draft.save() {
             eprintln!("Could not save preferences: {error}");
             self.failed = true;
             cx.notify();
             return;
         }
         let _ = self.app.update(cx, |app, cx| {
-            app.preferences = self.draft;
-            app.timer.set_minutes(self.draft.minutes);
-            app.sync_tray();
-            if !self.draft.keep_running_in_background {
-                app.return_to_background = false;
-                if app.main_window.is_none() {
-                    app.show_timer(cx);
-                }
-            }
-            cx.notify();
+            app.apply_preferences(self.draft, cx);
         });
         window.remove_window();
     }
