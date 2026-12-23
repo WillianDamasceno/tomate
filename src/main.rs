@@ -1,4 +1,7 @@
+mod countdown;
 mod timer;
+use countdown::{Action, Countdown};
+use std::time::Instant;
 
 use gpui::{
     App, Bounds, BoxShadow, Context, CursorStyle, Decorations, FontWeight, MouseButton, ResizeEdge,
@@ -6,7 +9,29 @@ use gpui::{
     prelude::*, px, rgb, rgba, size,
 };
 
-struct Tomate;
+struct Tomate {
+    focus: gpui::FocusHandle,
+    timer: Countdown,
+    wakeup: Option<gpui::Task<()>>,
+}
+
+impl Tomate {
+    fn act(&mut self, action: Action, cx: &mut Context<Self>) {
+        self.timer.apply(action, Instant::now());
+        self.refresh(cx);
+    }
+
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.wakeup = self.timer.tick(Instant::now()).map(|delay| {
+            let wait = cx.background_executor().timer(delay);
+            cx.spawn(async move |this, cx| {
+                wait.await;
+                let _ = this.update(cx, |app, cx| app.refresh(cx));
+            })
+        });
+        cx.notify();
+    }
+}
 
 fn resize_handle(edge: ResizeEdge) -> impl IntoElement {
     use ResizeEdge::*;
@@ -58,7 +83,7 @@ fn control(
 }
 
 impl Render for Tomate {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let maximized = window.is_maximized();
         let floating = !maximized && !window.is_fullscreen();
         let tiled = matches!(window.window_decorations(), Decorations::Client { tiling } if tiling.is_tiled());
@@ -140,6 +165,18 @@ impl Render for Tomate {
             );
 
         let frame = div()
+            .id("tomate")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|app, event: &gpui::KeyDownEvent, _, cx| {
+                if event.is_held || event.keystroke.modifiers != Default::default() {
+                    return;
+                }
+                match (event.keystroke.key.as_str(), app.timer.complete()) {
+                    ("space", false) => app.act(Action::Toggle, cx),
+                    ("enter", true) => app.act(Action::Confirm, cx),
+                    _ => {}
+                }
+            }))
             .flex()
             .flex_col()
             .relative()
@@ -156,7 +193,7 @@ impl Render for Tomate {
                 }])
             })
             .child(title_bar)
-            .child(timer::view(window.viewport_size(), inset))
+            .child(timer::view(&self.timer, window.viewport_size(), inset, cx))
             .when(floating, |root| {
                 use ResizeEdge::*;
                 root.children(
@@ -197,7 +234,15 @@ fn main() {
             },
             |window, cx| {
                 window.set_window_title("Tomate");
-                cx.new(|_| Tomate)
+                cx.new(|cx| {
+                    let focus = cx.focus_handle();
+                    window.focus(&focus, cx);
+                    Tomate {
+                        focus,
+                        timer: Countdown::default(),
+                        wakeup: None,
+                    }
+                })
             },
         );
         cx.spawn(async move |_| {
