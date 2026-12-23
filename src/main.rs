@@ -1,6 +1,7 @@
 mod chime;
 mod countdown;
 mod menu;
+mod preferences;
 mod timer;
 use countdown::{Action, Countdown};
 use std::time::Instant;
@@ -13,6 +14,8 @@ use gpui::{
 
 struct Tomate {
     menu: menu::Menu,
+    preferences: preferences::Preferences,
+    main_window: gpui::AnyWindowHandle,
     dev_mode: bool,
     focus: gpui::FocusHandle,
     timer: Countdown,
@@ -28,13 +31,21 @@ impl Tomate {
         let update = self.timer.update(action, Instant::now());
         if update.just_completed {
             self.menu = menu::Menu::Closed;
-            cx.background_executor()
-                .spawn(async {
-                    if let Err(error) = chime::play() {
-                        eprintln!("Could not play completion chime: {error}");
-                    }
-                })
-                .detach();
+            if self.preferences.show_on_completion {
+                let handle = self.main_window;
+                cx.defer(move |cx| {
+                    let _ = handle.update(cx, |_, window, _| window.activate_window());
+                });
+            }
+            if self.preferences.chime {
+                cx.background_executor()
+                    .spawn(async {
+                        if let Err(error) = chime::play() {
+                            eprintln!("Could not play completion chime: {error}");
+                        }
+                    })
+                    .detach();
+            }
         }
         self.wakeup = update.delay.map(|delay| {
             let wait = cx.background_executor().timer(delay);
@@ -242,8 +253,6 @@ impl Render for Tomate {
 
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
-        cx.on_window_closed(|cx, _| cx.quit()).detach();
-
         let window = cx.open_window(
             WindowOptions {
                 titlebar: None,
@@ -259,6 +268,16 @@ fn main() {
             },
             |window, cx| {
                 window.set_window_title("Tomate");
+                let main_window = window.window_handle();
+                cx.on_window_closed(move |cx, id| {
+                    if id == main_window.window_id() {
+                        cx.quit();
+                    }
+                })
+                .detach();
+                let preferences = preferences::Preferences::load();
+                let mut timer = Countdown::default();
+                timer.set_minutes(preferences.minutes);
                 cx.new(|cx| {
                     let focus = cx.focus_handle();
                     window.focus(&focus, cx);
@@ -266,7 +285,9 @@ fn main() {
                         focus,
                         menu: menu::Menu::Closed,
                         dev_mode: false,
-                        timer: Countdown::default(),
+                        timer,
+                        preferences,
+                        main_window,
                         wakeup: None,
                     }
                 })

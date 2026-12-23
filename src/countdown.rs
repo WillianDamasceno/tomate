@@ -26,6 +26,7 @@ pub struct Countdown {
     state: State,
     minutes: [u8; 3],
     active_duration: Option<Duration>,
+    previous_focus: Duration,
 }
 
 impl Default for Countdown {
@@ -34,8 +35,9 @@ impl Default for Countdown {
             round: 0,
             on_break: false,
             state: State::Ready,
-            minutes: [25, 5, 15],
+            minutes: crate::preferences::DEFAULT_MINUTES,
             active_duration: None,
+            previous_focus: Duration::ZERO,
         }
     }
 }
@@ -62,14 +64,8 @@ impl Countdown {
         self.minutes[if self.round == 3 { 2 } else { 1 }] as u64
     }
 
-    pub fn minutes(&self) -> [u8; 3] {
-        self.minutes
-    }
-
-    pub fn adjust(&mut self, index: usize, delta: i8) {
-        self.minutes[index] = self.minutes[index]
-            .saturating_add_signed(delta)
-            .clamp(1, 99);
+    pub fn set_minutes(&mut self, minutes: [u8; 3]) {
+        self.minutes = minutes;
     }
 
     pub fn label(&self) -> &'static str {
@@ -118,7 +114,7 @@ impl Countdown {
     pub fn cycle_progress(&self, now: Instant) -> f32 {
         let duration = self.duration().as_secs_f32();
         let (focus, rest) = if self.on_break {
-            (self.minutes[0] as f32 * 60., duration)
+            (self.previous_focus.as_secs_f32(), duration)
         } else {
             (duration, self.break_minutes() as f32 * 60.)
         };
@@ -150,6 +146,8 @@ impl Countdown {
     fn advance(&mut self) {
         if self.on_break {
             self.round = (self.round + 1) % 4;
+        } else {
+            self.previous_focus = self.duration();
         }
         self.on_break = !self.on_break;
     }
@@ -294,14 +292,12 @@ mod tests {
     }
 
     #[test]
-    fn duration_edits_are_bounded_and_preserve_the_running_session() {
+    fn duration_edits_preserve_the_running_session() {
         let mut timer = Countdown::default();
         let now = Instant::now();
-        timer.adjust(0, 127);
-        timer.adjust(1, -127);
-        assert_eq!(timer.minutes(), [99, 1, 15]);
+        timer.set_minutes([99, 1, 15]);
         timer.apply(Toggle, now);
-        timer.adjust(0, -90);
+        timer.set_minutes([9, 1, 15]);
         assert_eq!(timer.remaining(now), Duration::from_secs(99 * 60));
         timer.apply(Reset, now);
         assert_eq!(timer.remaining(now), Duration::from_secs(9 * 60));
@@ -311,12 +307,25 @@ mod tests {
     fn developer_shortcut_preserves_pause_and_triggers_completion() {
         let mut timer = Countdown::default();
         let now = Instant::now();
-        timer.adjust(0, -23);
+        timer.set_minutes([2, 5, 15]);
         timer.apply(Toggle, now);
         timer.apply(Toggle, now);
         timer.apply(SubtractMinute, now);
         assert!(!timer.running());
         assert_eq!(timer.remaining(now), Duration::from_secs(60));
         assert!(timer.update(Some(SubtractMinute), now).just_completed);
+    }
+
+    #[test]
+    fn saving_while_paused_keeps_the_original_focus_duration_for_cycle_progress() {
+        let now = Instant::now();
+        let mut timer = Countdown::default();
+        timer.apply(Toggle, now);
+        timer.apply(Toggle, now);
+        timer.set_minutes([50, 10, 20]);
+        assert_eq!(timer.remaining(now), Duration::from_secs(1500));
+        timer.apply(Skip, now);
+        assert_eq!(timer.remaining(now), Duration::from_secs(600));
+        assert_eq!(timer.cycle_progress(now), 25. / 35.);
     }
 }

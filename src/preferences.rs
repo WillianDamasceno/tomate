@@ -1,0 +1,379 @@
+use crate::Tomate;
+use gpui::{
+    Bounds, Context, FocusHandle, FontWeight, MouseButton, Role, WeakEntity, Window, WindowBounds,
+    WindowOptions, div, prelude::*, px, rgb, size,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+pub const DEFAULT_MINUTES: [u8; 3] = [25, 5, 15];
+const MODES: [&str; 3] = ["Focus", "Short break", "Long break"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Preferences {
+    pub minutes: [u8; 3],
+    pub chime: bool,
+    pub show_on_completion: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            minutes: DEFAULT_MINUTES,
+            chime: true,
+            show_on_completion: true,
+        }
+    }
+}
+
+impl Preferences {
+    fn path() -> io::Result<PathBuf> {
+        dirs::config_dir()
+            .map(|dir| dir.join("tomate/preferences.json"))
+            .ok_or_else(|| io::Error::other("No configuration directory"))
+    }
+
+    fn read(path: &Path) -> io::Result<Self> {
+        let bytes = match fs::read(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            result => result?,
+        };
+        let mut settings: Self = serde_json::from_slice(&bytes)?;
+        for (value, default) in settings.minutes.iter_mut().zip(DEFAULT_MINUTES) {
+            if !(1..=99).contains(value) {
+                *value = default;
+            }
+        }
+        Ok(settings)
+    }
+
+    pub fn load() -> Self {
+        Self::path()
+            .and_then(|path| Self::read(&path))
+            .unwrap_or_else(|error| {
+                eprintln!("Could not load preferences, using defaults: {error}");
+                Self::default()
+            })
+    }
+
+    fn write(&self, path: &Path) -> io::Result<()> {
+        let dir = path
+            .parent()
+            .ok_or_else(|| io::Error::other("Missing settings directory"))?;
+        fs::create_dir_all(dir)?;
+        let file = tempfile::NamedTempFile::new_in(dir)?;
+        serde_json::to_writer_pretty(file.as_file(), self)?;
+        file.as_file().sync_all()?;
+        file.persist(path)?;
+        Ok(())
+    }
+}
+
+struct Editor {
+    app: WeakEntity<Tomate>,
+    draft: Preferences,
+    focus: FocusHandle,
+    selected: usize,
+    failed: bool,
+}
+
+impl Tomate {
+    pub fn open_preferences(&self, cx: &mut Context<Self>) {
+        if let Some(handle) = cx.windows().iter().find_map(|h| h.downcast::<Editor>()) {
+            let _ = handle.update(cx, |_, window, _| window.activate_window());
+            return;
+        }
+        let app = cx.weak_entity();
+        let draft = self.preferences;
+        let dimensions = size(px(410.), px(450.));
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None, dimensions, cx,
+            ))),
+            window_min_size: Some(dimensions),
+            titlebar: None,
+            window_decorations: Some(gpui::WindowDecorations::Client),
+            ..Default::default()
+        };
+        let task = cx.open_window(options, move |window, cx| {
+            window.set_window_title("Tomate Preferences");
+            cx.new(|cx| {
+                let focus = cx.focus_handle();
+                window.focus(&focus, cx);
+                Editor {
+                    app,
+                    draft,
+                    focus,
+                    selected: 0,
+                    failed: false,
+                }
+            })
+        });
+        cx.spawn(async move |_, _| {
+            if let Err(error) = task.await {
+                eprintln!("Could not open preferences: {error}");
+            }
+        })
+        .detach();
+    }
+}
+
+impl Editor {
+    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(error) = Preferences::path().and_then(|path| self.draft.write(&path)) {
+            eprintln!("Could not save preferences: {error}");
+            self.failed = true;
+            cx.notify();
+            return;
+        }
+        let _ = self.app.update(cx, |app, cx| {
+            app.preferences = self.draft;
+            app.timer.set_minutes(self.draft.minutes);
+            cx.notify();
+        });
+        window.remove_window();
+    }
+
+    fn change(&mut self, row: usize, delta: i8, cx: &mut Context<Self>) {
+        self.selected = row;
+        match row {
+            0..=2 => {
+                let value = &mut self.draft.minutes[row];
+                *value = value.saturating_add_signed(delta).clamp(1, 99);
+            }
+            3 => self.draft.chime = !self.draft.chime,
+            4 => self.draft.show_on_completion = !self.draft.show_on_completion,
+            _ => unreachable!(),
+        }
+        cx.notify();
+    }
+}
+
+impl Render for Editor {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let row = |i: usize| {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .h(px(46.))
+                .px(px(12.))
+                .rounded(px(9.))
+                .when(self.selected == i, |d| d.bg(rgb(0xeaf2fc)))
+        };
+        let group = || {
+            div()
+                .bg(rgb(0xffffff))
+                .rounded(px(12.))
+                .p(px(4.))
+                .border_1()
+                .border_color(rgb(0xe3e3e3))
+        };
+        let button = |label: &'static str| {
+            div()
+                .id(label)
+                .role(Role::Button)
+                .aria_label(label)
+                .rounded_full()
+                .px(px(16.))
+                .h(px(34.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .occlude()
+                .child(label)
+        };
+        div()
+            .size_full()
+            .font_family("Noto Sans")
+            .text_size(px(14.))
+            .text_color(rgb(0x252525))
+            .bg(rgb(0xf7f7f7))
+            .id("preferences")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|editor, e: &gpui::KeyDownEvent, window, cx| {
+                let i = editor.selected;
+                match e.keystroke.key.as_str() {
+                    "escape" => window.remove_window(),
+                    "enter" if !e.is_held => editor.save(window, cx),
+                    "up" => editor.selected = (i + 4) % 5,
+                    "down" | "tab" => editor.selected = (i + 1) % 5,
+                    "left" if i < 3 => editor.change(i, -1, cx),
+                    "right" if i < 3 => editor.change(i, 1, cx),
+                    "space" if i >= 3 && !e.is_held => editor.change(i, 0, cx),
+                    _ => return,
+                }
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .relative()
+                    .h(px(54.))
+                    .border_b_1()
+                    .border_color(rgb(0xdcdcdc))
+                    .child(
+                        div()
+                            .size_full()
+                            .flex()
+                            .justify_center()
+                            .items_center()
+                            .font_weight(FontWeight::BOLD)
+                            .on_mouse_down(MouseButton::Left, |_, w, _| w.start_window_move())
+                            .child("Preferences"),
+                    )
+                    .child(
+                        button("Cancel")
+                            .absolute()
+                            .left(px(10.))
+                            .top(px(10.))
+                            .bg(rgb(0xe7e7e7))
+                            .hover(|d| d.bg(rgb(0xdadada)))
+                            .on_click(|_, w, _| w.remove_window()),
+                    )
+                    .child(
+                        button("Save")
+                            .absolute()
+                            .right(px(10.))
+                            .top(px(10.))
+                            .bg(rgb(0x3078d4))
+                            .hover(|d| d.bg(rgb(0x2569bd)))
+                            .text_color(rgb(0xffffff))
+                            .on_click(cx.listener(|editor, _, w, cx| editor.save(w, cx))),
+                    ),
+            )
+            .child(
+                div()
+                    .p(px(18.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Timer durations"),
+                    )
+                    .child(
+                        group().children(MODES.into_iter().enumerate().map(|(i, label)| {
+                            let step = |delta: i8, symbol: &'static str| {
+                                div()
+                                    .id((symbol, i))
+                                    .role(Role::Button)
+                                    .aria_label(format!("{label} {symbol}"))
+                                    .size(px(30.))
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(18.))
+                                    .bg(rgb(0xe8e8e8))
+                                    .hover(|d| d.bg(rgb(0xdadada)))
+                                    .on_click(cx.listener(move |editor, _, _, cx| {
+                                        editor.change(i, delta, cx)
+                                    }))
+                                    .child(symbol)
+                            };
+                            row(i).child(label).child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .child(step(-1, "−"))
+                                    .child(
+                                        div()
+                                            .w(px(72.))
+                                            .text_center()
+                                            .child(format!("{} min", self.draft.minutes[i])),
+                                    )
+                                    .child(step(1, "+")),
+                            )
+                        })),
+                    )
+                    .child(
+                        div()
+                            .mt(px(4.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("When a session ends"),
+                    )
+                    .child(
+                        group().children(
+                            [
+                                ("Play a chime", self.draft.chime),
+                                ("Bring Tomate to the front", self.draft.show_on_completion),
+                            ]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, (label, on))| {
+                                row(i + 3)
+                                    .id(label)
+                                    .role(Role::Switch)
+                                    .aria_label(label)
+                                    .aria_toggled(on.into())
+                                    .on_click(cx.listener(move |editor, _, _, cx| {
+                                        editor.change(i + 3, 0, cx)
+                                    }))
+                                    .child(label)
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .w(px(42.))
+                                            .h(px(24.))
+                                            .p(px(3.))
+                                            .rounded_full()
+                                            .bg(rgb(0xbdbdbd))
+                                            .when(on, |d| d.justify_end().bg(rgb(0x3078d4)))
+                                            .child(
+                                                div()
+                                                    .rounded_full()
+                                                    .size(px(18.))
+                                                    .bg(rgb(0xffffff)),
+                                            ),
+                                    )
+                            }),
+                        ),
+                    )
+                    .when(self.failed, |d| {
+                        d.child(
+                            div()
+                                .text_color(rgb(0xb3261e))
+                                .child("Could not save. Check folder permissions."),
+                        )
+                    }),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preferences_survive_initial_save_and_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tomate/preferences.json");
+        assert_eq!(Preferences::read(&path).unwrap(), Preferences::default());
+        Preferences::default().write(&path).unwrap();
+        let changed = Preferences {
+            minutes: [1, 99, 17],
+            chime: false,
+            show_on_completion: false,
+        };
+        changed.write(&path).unwrap();
+        assert_eq!(Preferences::read(&path).unwrap(), changed);
+    }
+
+    #[test]
+    fn invalid_minutes_fall_back_individually_and_missing_fields_use_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("preferences.json");
+        fs::write(&path, r#"{"minutes":[0,12,100],"chime":false}"#).unwrap();
+        let settings = Preferences::read(&path).unwrap();
+        assert_eq!(settings.minutes, [25, 12, 15]);
+        assert!(!settings.chime);
+        assert!(settings.show_on_completion);
+        fs::write(&path, "broken").unwrap();
+        assert!(Preferences::read(&path).is_err());
+    }
+}

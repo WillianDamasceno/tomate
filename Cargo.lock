@@ -5196,10 +5196,14 @@ dependencies = [
 name = "tomate"
 version = "0.1.0"
 dependencies = [
+ "dirs",
  "gpui",
  "gpui_platform",
  "libpulse-binding",
  "libpulse-simple-binding",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
