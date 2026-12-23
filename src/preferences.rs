@@ -24,6 +24,7 @@ pub struct Preferences {
     pub show_on_completion: bool,
     pub keep_running_in_background: bool,
     pub auto_transition: bool,
+    pub persist_timer: bool,
 }
 
 impl Default for Preferences {
@@ -36,6 +37,7 @@ impl Default for Preferences {
             show_on_completion: true,
             keep_running_in_background: false,
             auto_transition: false,
+            persist_timer: true,
         }
     }
 }
@@ -125,6 +127,13 @@ impl Tomate {
             self.preferences.keep_running_in_background && !prefs.keep_running_in_background;
         self.preferences = prefs;
         self.timer.set_minutes(prefs.minutes);
+        if prefs.persist_timer {
+            if let Err(error) = self.timer.save(std::time::Instant::now()) {
+                eprintln!("Could not save timer state: {error}");
+            }
+        } else if let Err(error) = crate::countdown::Countdown::clear_saved() {
+            eprintln!("Could not clear saved timer state: {error}");
+        }
         if prefs.auto_transition && self.timer.complete() {
             self.act(crate::countdown::Action::Confirm, cx);
         } else {
@@ -155,7 +164,7 @@ impl Tomate {
         }
         let app = cx.weak_entity();
         let draft = self.preferences;
-        let dimensions = size(px(410.), px(678.));
+        let dimensions = size(px(410.), px(724.));
         let options = crate::window_frame::options(cx, dimensions, dimensions);
         let task = cx.open_window(options, move |window, cx| {
             window.set_window_title("Tomate Preferences");
@@ -208,6 +217,7 @@ impl Editor {
             5 => self.draft.show_on_completion = !self.draft.show_on_completion,
             6 => self.draft.keep_running_in_background = !self.draft.keep_running_in_background,
             7 => self.draft.auto_transition = !self.draft.auto_transition,
+            8 => self.draft.persist_timer = !self.draft.persist_timer,
             _ => unreachable!(),
         }
         cx.notify();
@@ -262,9 +272,9 @@ impl Render for Editor {
                 match e.keystroke.key.as_str() {
                     "escape" => window.remove_window(),
                     "enter" if !e.is_held => editor.save(window, cx),
-                    "up" => editor.selected = (i + 8) % 9,
-                    "down" | "tab" => editor.selected = (i + 1) % 9,
-                    "left" | "right" | "space" if i == 8 && !e.is_held => {
+                    "up" => editor.selected = (i + 9) % 10,
+                    "down" | "tab" => editor.selected = (i + 1) % 10,
+                    "left" | "right" | "space" if i == 9 && !e.is_held => {
                         let options = ColorScheme::OPTIONS;
                         let index = options
                             .iter()
@@ -275,7 +285,7 @@ impl Render for Editor {
                     }
                     "left" if i < 3 => editor.change(i, -1, cx),
                     "right" if i < 3 => editor.change(i, 1, cx),
-                    "space" if (3..=7).contains(&i) && !e.is_held => editor.change(i, 0, cx),
+                    "space" if (3..=8).contains(&i) && !e.is_held => editor.change(i, 0, cx),
                     _ => return,
                 }
                 cx.notify();
@@ -378,6 +388,10 @@ impl Render for Editor {
                                 (
                                     "Automatically start next session",
                                     self.draft.auto_transition,
+                                ),
+                                (
+                                    "Persist timer across restarts",
+                                    self.draft.persist_timer,
                                 ),
                             ]
                             .into_iter()
@@ -485,7 +499,7 @@ impl Render for Editor {
                         group()
                             .flex()
                             .gap(px(4.))
-                            .when(self.selected == 8, |d| d.border_color(rgb(theme.highlight)))
+                            .when(self.selected == 9, |d| d.border_color(rgb(theme.highlight)))
                             .children(ColorScheme::OPTIONS.map(|(scheme, label)| {
                                 let active = self.draft.color_scheme == scheme;
                                 div()
@@ -506,7 +520,7 @@ impl Render for Editor {
                                     })
                                     .when(!active, |d| d.hover(move |d| d.bg(rgb(theme.hover))))
                                     .on_click(cx.listener(move |editor, _, _, cx| {
-                                        editor.selected = 8;
+                                        editor.selected = 9;
                                         editor.draft.color_scheme = scheme;
                                         cx.notify();
                                     }))
@@ -543,6 +557,7 @@ mod tests {
             show_on_completion: false,
             keep_running_in_background: true,
             auto_transition: true,
+            persist_timer: false,
         };
         changed.write(&path).unwrap();
         assert_eq!(Preferences::read(&path).unwrap(), changed);

@@ -45,7 +45,8 @@ impl Tomate {
         if auto_transitioned {
             update.delay = self.timer.update(Some(Action::Confirm), now).delay;
         }
-        if (action.is_some() || update.just_completed)
+        if self.preferences.persist_timer
+            && (action.is_some() || update.just_completed)
             && let Err(error) = self.timer.save(now)
         {
             eprintln!("Could not save timer state: {error}");
@@ -353,7 +354,13 @@ fn main() -> std::io::Result<()> {
         .run(move |cx: &mut App| {
             let background = cli.background;
             let preferences = preferences::Preferences::load();
-            let timer = Countdown::load(preferences.minutes);
+            let timer = if preferences.persist_timer {
+                Countdown::load(preferences.minutes)
+            } else {
+                let mut timer = Countdown::default();
+                timer.set_minutes(preferences.minutes);
+                timer
+            };
             let (tray, events) = tray::start(tray::Snapshot::new(&timer));
             let app = cx.new(|cx| Tomate {
                 focus: cx.focus_handle(),

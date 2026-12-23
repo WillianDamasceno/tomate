@@ -224,6 +224,13 @@ impl Countdown {
         self.write(&Self::state_path()?, now, SystemTime::now())
     }
 
+    pub fn clear_saved() -> io::Result<()> {
+        match fs::remove_file(Self::state_path()?) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
+    }
+
     pub fn load(minutes: [u8; 3]) -> Self {
         Self::state_path()
             .and_then(|path| Self::read(&path, minutes, Instant::now(), SystemTime::now()))

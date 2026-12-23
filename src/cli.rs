@@ -83,6 +83,8 @@ pub struct Patch {
     notifications: Option<bool>,
     #[arg(long)]
     auto_transition: Option<bool>,
+    #[arg(long)]
+    persist_timer: Option<bool>,
     #[arg(long, value_enum)]
     color_scheme: Option<ColorScheme>,
 }
@@ -113,6 +115,9 @@ impl Patch {
         }
         if let Some(value) = self.auto_transition {
             prefs.auto_transition = value;
+        }
+        if let Some(value) = self.persist_timer {
+            prefs.persist_timer = value;
         }
         if let Some(value) = self.color_scheme {
             prefs.color_scheme = value;
