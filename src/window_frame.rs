@@ -55,10 +55,8 @@ impl WindowFrame {
         div()
             .relative()
             .h(height)
-            .bg(rgb(self.theme.header))
+            .bg(rgb(self.theme.background))
             .rounded_t(self.radius)
-            .border_b_1()
-            .border_color(rgb(self.theme.border))
             .text_color(rgb(self.theme.text))
             .font_family("Noto Sans")
     }
