@@ -1,6 +1,7 @@
 use gpui::{
-    App, Context, CursorStyle, FontWeight, MouseButton, ResizeEdge, Window,
-    WindowBackgroundAppearance, WindowDecorations, WindowOptions, div, prelude::*, px, rgb, size,
+    App, BoxShadow, Context, CursorStyle, Decorations, FontWeight, MouseButton, ResizeEdge, Window,
+    WindowBackgroundAppearance, WindowDecorations, WindowOptions, div, point, prelude::*, px, rgb,
+    rgba, size,
 };
 
 struct Tomate;
@@ -58,7 +59,11 @@ impl Render for Tomate {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let maximized = window.is_maximized();
         let floating = !maximized && !window.is_fullscreen();
-        let radius = px(if floating { 12. } else { 0. });
+        let tiled = matches!(window.window_decorations(), Decorations::Client { tiling } if tiling.is_tiled());
+        let show_shadow = floating && !tiled;
+        let inset = px(if show_shadow { 16. } else { 0. });
+        window.set_client_inset(inset);
+        let radius = px(if show_shadow { 12. } else { 0. });
         let square = || {
             div()
                 .size(px(10.))
@@ -132,11 +137,20 @@ impl Render for Tomate {
                     )),
             );
 
-        div()
+        let frame = div()
             .relative()
             .size_full()
             .bg(rgb(0xf7f7f7))
             .rounded(radius)
+            .when(show_shadow, |frame| {
+                frame.shadow(vec![BoxShadow {
+                    color: rgba(0x00000030).into(),
+                    offset: point(px(0.), px(3.)),
+                    blur_radius: px(7.),
+                    spread_radius: px(0.),
+                    inset: false,
+                }])
+            })
             .child(title_bar)
             .when(floating, |root| {
                 use ResizeEdge::*;
@@ -153,7 +167,9 @@ impl Render for Tomate {
                     ]
                     .map(resize_handle),
                 )
-            })
+            });
+
+        div().size_full().p(inset).child(frame)
     }
 }
 
