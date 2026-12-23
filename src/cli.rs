@@ -83,6 +83,8 @@ pub struct Patch {
     chime: Option<bool>,
     #[arg(long, value_enum)]
     chime_sound: Option<ChimeSound>,
+    #[arg(long, value_parser = clap::value_parser!(u8).range(0..=100))]
+    chime_volume: Option<u8>,
     #[arg(long)]
     notifications: Option<bool>,
     #[arg(long)]
@@ -119,6 +121,9 @@ impl Patch {
         }
         if let Some(value) = self.chime_sound {
             prefs.chime_sound = value;
+        }
+        if let Some(value) = self.chime_volume {
+            prefs.chime_volume = value;
         }
         if let Some(value) = self.notifications {
             prefs.notifications = value;

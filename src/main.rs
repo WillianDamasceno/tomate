@@ -75,9 +75,10 @@ impl Tomate {
             }
             if self.preferences.chime {
                 let sound = self.preferences.chime_sound;
+                let volume = self.preferences.chime_volume;
                 cx.background_executor()
                     .spawn(async move {
-                        if let Err(error) = chime::play(sound) {
+                        if let Err(error) = chime::play(sound, volume) {
                             eprintln!("Could not play completion chime: {error}");
                         }
                     })

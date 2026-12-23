@@ -41,7 +41,8 @@ fn tone(time: f32, frequency: f32, duration: f32, peak: f32) -> f32 {
     gain * (TAU * frequency * time).sin()
 }
 
-fn samples(sound: ChimeSound) -> Vec<u8> {
+fn samples(sound: ChimeSound, volume: u8) -> Vec<u8> {
+    let scale = (volume.min(100) as f32 / 100.).powi(2);
     let duration_ms: u32 = match sound {
         ChimeSound::Chime => 360,
         ChimeSound::Bell => 650,
@@ -71,12 +72,15 @@ fn samples(sound: ChimeSound) -> Vec<u8> {
                         + tone(t - 0.32, 349.23, 0.24, 0.10)
                 }
             };
-            sample.to_le_bytes()
+            (sample * scale).to_le_bytes()
         })
         .collect()
 }
 
-pub fn play(sound: ChimeSound) -> Result<(), PAErr> {
+pub fn play(sound: ChimeSound, volume: u8) -> Result<(), PAErr> {
+    if volume == 0 {
+        return Ok(());
+    }
     let spec = Spec {
         format: Format::F32le,
         channels: 1,
@@ -92,7 +96,7 @@ pub fn play(sound: ChimeSound) -> Result<(), PAErr> {
         None,
         None,
     )?;
-    stream.write(&samples(sound))?;
+    stream.write(&samples(sound, volume))?;
     stream.drain()
 }
 
@@ -104,7 +108,7 @@ mod tests {
     fn each_chime_sound_produces_distinct_non_empty_samples() {
         let all: Vec<Vec<u8>> = ChimeSound::OPTIONS
             .into_iter()
-            .map(|(sound, _)| samples(sound))
+            .map(|(sound, _)| samples(sound, 100))
             .collect();
         for (i, a) in all.iter().enumerate() {
             assert!(!a.is_empty());
@@ -114,5 +118,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn volume_scales_sample_amplitude_and_zero_is_silent() {
+        let peak = |vol| {
+            samples(ChimeSound::Chime, vol)
+                .chunks_exact(4)
+                .map(|c| f32::from_le_bytes(c.try_into().unwrap()).abs())
+                .fold(0.0_f32, f32::max)
+        };
+        assert_eq!(peak(0), 0.0);
+        assert!(peak(50) > 0.0);
+        assert!(peak(50) < peak(100));
     }
 }

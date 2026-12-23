@@ -13,6 +13,7 @@ use std::{
 
 pub const DEFAULT_MINUTES: [u8; 3] = [25, 5, 15];
 pub const DEFAULT_SESSIONS: u8 = 4;
+pub const DEFAULT_CHIME_VOLUME: u8 = 100;
 const MODES: [&str; 3] = ["Focus", "Short break", "Long break"];
 const PLAY_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M6 4Q6 2 8 3L21 11Q22 12 21 13L8 21Q6 22 6 20Z" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"#;
 const RESET_ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 4V10H9 M3 10A9 9 0 1 1 4 17" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"#;
@@ -172,6 +173,7 @@ pub struct Preferences {
     pub sessions_before_long_break: u8,
     pub chime: bool,
     pub chime_sound: ChimeSound,
+    pub chime_volume: u8,
     pub notifications: bool,
     pub show_on_completion: bool,
     pub keep_running_in_background: bool,
@@ -188,6 +190,7 @@ impl Default for Preferences {
             sessions_before_long_break: DEFAULT_SESSIONS,
             chime: true,
             chime_sound: ChimeSound::Chime,
+            chime_volume: DEFAULT_CHIME_VOLUME,
             notifications: false,
             show_on_completion: true,
             keep_running_in_background: false,
@@ -218,6 +221,9 @@ impl Preferences {
         }
         if !(1..=12).contains(&settings.sessions_before_long_break) {
             settings.sessions_before_long_break = DEFAULT_SESSIONS;
+        }
+        if settings.chime_volume > 100 {
+            settings.chime_volume = DEFAULT_CHIME_VOLUME;
         }
         Ok(settings)
     }
@@ -336,7 +342,7 @@ impl Tomate {
         }
         let app = cx.weak_entity();
         let draft = self.preferences.clone();
-        let dimensions = size(px(410.), px(884.));
+        let dimensions = size(px(410.), px(930.));
         let options = crate::window_frame::options(cx, dimensions, dimensions);
         let task = cx.open_window(options, move |window, cx| {
             window.set_window_title("Tomate Preferences");
@@ -398,6 +404,10 @@ impl Editor {
             7 => self.draft.auto_transition = !self.draft.auto_transition,
             8 => self.draft.persist_timer = !self.draft.persist_timer,
             9 => self.draft.chime = !self.draft.chime,
+            10 => {
+                let value = &mut self.draft.chime_volume;
+                *value = value.saturating_add_signed(delta).min(100);
+            }
             _ => unreachable!(),
         }
         cx.notify();
@@ -448,8 +458,9 @@ impl Render for Editor {
             && self.draft.keep_running_in_background == defaults.keep_running_in_background
             && self.draft.auto_transition == defaults.auto_transition
             && self.draft.persist_timer == defaults.persist_timer;
-        let chime_default =
-            self.draft.chime == defaults.chime && self.draft.chime_sound == defaults.chime_sound;
+        let chime_default = self.draft.chime == defaults.chime
+            && self.draft.chime_sound == defaults.chime_sound
+            && self.draft.chime_volume == defaults.chime_volume;
         let appearance_default = self.draft.color_scheme == defaults.color_scheme;
         let section_header = |id: &'static str,
                               title: &'static str,
@@ -538,9 +549,9 @@ impl Render for Editor {
                 match e.keystroke.key.as_str() {
                     "escape" => window.remove_window(),
                     "enter" if !e.is_held => editor.save(window, cx),
-                    "up" => editor.selected = (i + 10) % 11,
-                    "down" | "tab" => editor.selected = (i + 1) % 11,
-                    "left" | "right" | "space" if i == 10 && !e.is_held => {
+                    "up" => editor.selected = (i + 11) % 12,
+                    "down" | "tab" => editor.selected = (i + 1) % 12,
+                    "left" | "right" | "space" if i == 11 && !e.is_held => {
                         let options = ColorScheme::OPTIONS;
                         let index = options
                             .iter()
@@ -551,6 +562,8 @@ impl Render for Editor {
                     }
                     "left" if i < 4 => editor.change(i, -1, cx),
                     "right" if i < 4 => editor.change(i, 1, cx),
+                    "left" if i == 10 => editor.change(10, -10, cx),
+                    "right" if i == 10 => editor.change(10, 10, cx),
                     "space" if (4..=9).contains(&i) && !e.is_held => editor.change(i, 0, cx),
                     _ => return,
                 }
@@ -840,6 +853,7 @@ impl Render for Editor {
                                 let d = Preferences::default();
                                 prefs.chime = d.chime;
                                 prefs.chime_sound = d.chime_sound;
+                                prefs.chime_volume = d.chime_volume;
                             },
                         )
                         .mt(px(4.)),
@@ -886,10 +900,13 @@ impl Render for Editor {
                                                         |editor, _, _, cx| {
                                                             cx.stop_propagation();
                                                             let sound = editor.draft.chime_sound;
+                                                            let volume = editor.draft.chime_volume;
                                                             cx.background_executor()
                                                                 .spawn(async move {
                                                                     if let Err(error) =
-                                                                        crate::chime::play(sound)
+                                                                        crate::chime::play(
+                                                                            sound, volume,
+                                                                        )
                                                                     {
                                                                         eprintln!(
                                                                             "Could not play completion chime: {error}"
@@ -926,10 +943,57 @@ impl Render for Editor {
                                             ),
                                     ),
                             )
+                            .child({
+                                let step = |delta: i8, symbol: &'static str| {
+                                    div()
+                                        .id((symbol, 10usize))
+                                        .role(Role::Button)
+                                        .aria_label(format!("Volume {symbol}"))
+                                        .size(px(30.))
+                                        .rounded_full()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_size(px(18.))
+                                        .bg(rgb(theme.control))
+                                        .hover(move |d| d.bg(rgb(theme.hover)))
+                                        .on_click(cx.listener(move |editor, _, _, cx| {
+                                            editor.change(10, delta, cx);
+                                            let sound = editor.draft.chime_sound;
+                                            let volume = editor.draft.chime_volume;
+                                            cx.background_executor()
+                                                .spawn(async move {
+                                                    if let Err(error) =
+                                                        crate::chime::play(sound, volume)
+                                                    {
+                                                        eprintln!(
+                                                            "Could not play completion chime: {error}"
+                                                        );
+                                                    }
+                                                })
+                                                .detach();
+                                        }))
+                                        .child(symbol)
+                                };
+                                row(10).child("Volume").child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .child(step(-10, "−"))
+                                        .child(
+                                            div()
+                                                .w(px(72.))
+                                                .text_center()
+                                                .child(format!("{}%", self.draft.chime_volume)),
+                                        )
+                                        .child(step(10, "+")),
+                                )
+                            })
                             .child(
                                 div()
                                     .flex()
                                     .gap(px(4.))
+                                    .mt(px(6.))
                                     .px(px(4.))
                                     .pb(px(4.))
                                     .children(ChimeSound::OPTIONS.map(|(sound, label)| {
@@ -957,11 +1021,12 @@ impl Render for Editor {
                                             })
                                             .on_click(cx.listener(move |editor, _, _, cx| {
                                                 editor.draft.chime_sound = sound;
+                                                let volume = editor.draft.chime_volume;
                                                 cx.notify();
                                                 cx.background_executor()
                                                     .spawn(async move {
                                                         if let Err(error) =
-                                                            crate::chime::play(sound)
+                                                            crate::chime::play(sound, volume)
                                                         {
                                                             eprintln!(
                                                                 "Could not play completion chime: {error}"
@@ -988,7 +1053,7 @@ impl Render for Editor {
                         group()
                             .flex()
                             .gap(px(4.))
-                            .when(self.selected == 10, |d| d.border_color(rgb(theme.highlight)))
+                            .when(self.selected == 11, |d| d.border_color(rgb(theme.highlight)))
                             .children(ColorScheme::OPTIONS.map(|(scheme, label)| {
                                 let active = self.draft.color_scheme == scheme;
                                 div()
@@ -1009,7 +1074,7 @@ impl Render for Editor {
                                     })
                                     .when(!active, |d| d.hover(move |d| d.bg(rgb(theme.hover))))
                                     .on_click(cx.listener(move |editor, _, _, cx| {
-                                        editor.selected = 10;
+                                        editor.selected = 11;
                                         editor.draft.color_scheme = scheme;
                                         cx.notify();
                                     }))
@@ -1346,6 +1411,11 @@ impl Render for Editor {
                                         "chime | bell | digital | soft",
                                     ),
                                     flag_row(
+                                        "--chime-volume 100",
+                                        "--chime-volume",
+                                        "Chime volume (0–100)",
+                                    ),
+                                    flag_row(
                                         "--notifications true",
                                         "--notifications",
                                         "Desktop notifications",
@@ -1432,6 +1502,7 @@ mod tests {
             sessions_before_long_break: 6,
             chime: false,
             chime_sound: ChimeSound::Bell,
+            chime_volume: 60,
             notifications: true,
             show_on_completion: false,
             keep_running_in_background: true,
