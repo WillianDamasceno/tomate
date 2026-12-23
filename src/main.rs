@@ -1,3 +1,4 @@
+mod chime;
 mod countdown;
 mod timer;
 use countdown::{Action, Countdown};
@@ -17,16 +18,25 @@ struct Tomate {
 
 impl Tomate {
     fn act(&mut self, action: Action, cx: &mut Context<Self>) {
-        self.timer.apply(action, Instant::now());
-        self.refresh(cx);
+        self.refresh(Some(action), cx);
     }
 
-    fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.wakeup = self.timer.tick(Instant::now()).map(|delay| {
+    fn refresh(&mut self, action: Option<Action>, cx: &mut Context<Self>) {
+        let update = self.timer.update(action, Instant::now());
+        if update.just_completed {
+            cx.background_executor()
+                .spawn(async {
+                    if let Err(error) = chime::play() {
+                        eprintln!("Could not play completion chime: {error}");
+                    }
+                })
+                .detach();
+        }
+        self.wakeup = update.delay.map(|delay| {
             let wait = cx.background_executor().timer(delay);
             cx.spawn(async move |this, cx| {
                 wait.await;
-                let _ = this.update(cx, |app, cx| app.refresh(cx));
+                let _ = this.update(cx, |app, cx| app.refresh(None, cx));
             })
         });
         cx.notify();
@@ -194,6 +204,9 @@ impl Render for Tomate {
             })
             .child(title_bar)
             .child(timer::view(&self.timer, window.viewport_size(), inset, cx))
+            .when(self.timer.complete(), |frame| {
+                frame.child(timer::completion_dialog(&self.timer, radius, cx))
+            })
             .when(floating, |root| {
                 use ResizeEdge::*;
                 root.children(

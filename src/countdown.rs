@@ -25,7 +25,24 @@ pub struct Countdown {
     state: State,
 }
 
+pub struct Update {
+    pub delay: Option<Duration>,
+    pub just_completed: bool,
+}
+
 impl Countdown {
+    pub fn update(&mut self, action: Option<Action>, now: Instant) -> Update {
+        let was_complete = self.complete();
+        if let Some(action) = action {
+            self.apply(action, now);
+        }
+        let delay = self.tick(now);
+        Update {
+            delay,
+            just_completed: !was_complete && self.complete(),
+        }
+    }
+
     fn break_minutes(&self) -> u64 {
         if self.round == 3 { 15 } else { 5 }
     }
@@ -105,7 +122,7 @@ impl Countdown {
         self.on_break = !self.on_break;
     }
 
-    pub fn tick(&mut self, now: Instant) -> Option<Duration> {
+    fn tick(&mut self, now: Instant) -> Option<Duration> {
         let State::Running(deadline) = self.state else {
             return None;
         };
@@ -123,7 +140,7 @@ impl Countdown {
         })
     }
 
-    pub fn apply(&mut self, action: Action, now: Instant) {
+    fn apply(&mut self, action: Action, now: Instant) {
         self.tick(now);
         if self.complete() != (action == Action::Confirm) {
             return;
@@ -207,5 +224,20 @@ mod tests {
         assert_eq!(timer.tick(later + Duration::from_secs(300)), None);
         assert!(timer.complete());
         assert_eq!(timer.cycle_progress(later + Duration::from_secs(300)), 1.);
+    }
+
+    #[test]
+    fn chime_only_on_natural_completion_once_per_session() {
+        let mut timer = Countdown::default();
+        let now = Instant::now();
+        assert!(!timer.update(Some(Skip), now).just_completed);
+        let end = now + Duration::from_secs(300);
+        assert!(timer.update(None, end).just_completed);
+        for action in [None, Some(Toggle), Some(Reset), Some(Skip), Some(Confirm)] {
+            assert!(!timer.update(action, end).just_completed);
+        }
+        let next_end = end + Duration::from_secs(1500);
+        assert!(timer.update(Some(Reset), next_end).just_completed);
+        assert!(!timer.update(None, next_end).just_completed);
     }
 }

@@ -2,10 +2,9 @@ use crate::{
     Tomate,
     countdown::{Action, Countdown},
 };
-use gpui::{Context, relative};
+use gpui::{Context, FontWeight, Pixels, Size, div, prelude::*, px, relative, rgb, svg};
 use std::time::Instant;
 const PAUSE: &str = "M7 4V20 M17 4V20";
-use gpui::{FontWeight, Pixels, Size, div, prelude::*, px, rgb, svg};
 
 const PLAY: &str = "M6 4Q6 2 8 3L21 11Q22 12 21 13L8 21Q6 22 6 20Z";
 const RESET: &str = "M3 4V10H9 M3 10A9 9 0 1 1 4 17";
@@ -27,13 +26,15 @@ fn control(
         Action::Confirm => ("OK", PLAY),
     };
     let primary = matches!(action, Action::Toggle | Action::Confirm);
-    let disabled = action == Action::Reset && !timer.can_reset();
+    let disabled = (timer.complete() && action != Action::Confirm)
+        || (action == Action::Reset && !timer.can_reset());
     let color = rgb(if primary { 0xffffff } else { 0x242424 });
     let icon = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{path}" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"#
     );
     div()
         .id(label)
+        .role(gpui::Role::Button)
         .aria_label(label)
         .when(!disabled, |button| {
             button
@@ -141,24 +142,7 @@ pub fn view(
                         .aria_label(format!("Timer progress: {:.0}%", progress * 100.))
                         .child(fill(progress)),
                 )
-                .child(if timer.complete() {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(px(6.))
-                        .child(format!(
-                            "{} complete. {} is next.",
-                            timer.label(),
-                            timer.next_label()
-                        ))
-                        .child(div().flex().w(px(110.)).child(control(
-                            Action::Confirm,
-                            timer,
-                            compact,
-                            cx,
-                        )))
-                } else {
+                .child(
                     div()
                         .flex()
                         .w_full()
@@ -167,8 +151,8 @@ pub fn view(
                         .children(
                             [Action::Toggle, Action::Reset, Action::Skip]
                                 .map(|action| control(action, timer, compact, cx)),
-                        )
-                })
+                        ),
+                )
                 .child(
                     div()
                         .flex()
@@ -180,5 +164,61 @@ pub fn view(
                         .child(div().flex().gap(px(4.)).children((0..3).map(track)))
                         .child(div().flex().child(track(3))),
                 ),
+        )
+}
+
+pub fn completion_dialog(
+    timer: &Countdown,
+    radius: Pixels,
+    cx: &Context<Tomate>,
+) -> impl IntoElement {
+    let title = format!("{} complete", timer.label());
+    let message = format!("{} is next. Press OK to start.", timer.next_label());
+    div()
+        .absolute()
+        .inset_0()
+        .rounded(radius)
+        .occlude()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(px(14.))
+        .bg(gpui::rgba(0x00000052))
+        .child(
+            div()
+                .id("completion-dialog")
+                .role(gpui::Role::AlertDialog)
+                .aria_label(format!("{title}. {message}"))
+                .flex()
+                .flex_col()
+                .items_center()
+                .w_full()
+                .max_w(px(340.))
+                .p(px(24.))
+                .rounded(px(18.))
+                .shadow_lg()
+                .bg(rgb(0xfafafa))
+                .font_family("Noto Sans")
+                .text_center()
+                .text_color(rgb(0x1e1e1e))
+                .child(
+                    div()
+                        .text_size(px(21.))
+                        .font_weight(FontWeight::BOLD)
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .mt(px(8.))
+                        .text_size(px(14.))
+                        .text_color(rgb(0x535353))
+                        .child(message),
+                )
+                .child(div().mt(px(22.)).flex().w_full().child(control(
+                    Action::Confirm,
+                    timer,
+                    false,
+                    cx,
+                ))),
         )
 }
