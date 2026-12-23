@@ -3,6 +3,9 @@ name = "tomate"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+hot-reload = ["gpui/hot-reload"]
+
 [dependencies]
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
