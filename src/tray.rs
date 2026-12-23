@@ -2,7 +2,11 @@ use crate::countdown::{Action, Countdown};
 use async_channel::Sender;
 use ksni::{blocking::TrayMethods, menu::StandardItem};
 use std::{
-    sync::mpsc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 
@@ -37,6 +41,7 @@ impl Snapshot {
 }
 
 struct Tray {
+    offline: Arc<AtomicBool>,
     commands: Sender<Command>,
     state: Snapshot,
     icon: ksni::Icon,
@@ -100,10 +105,12 @@ impl ksni::Tray for Tray {
         }
     }
     fn watcher_offline(&self, _: ksni::OfflineReason) -> bool {
+        self.offline.store(true, Ordering::SeqCst);
         self.send(Command::Available(false));
         true
     }
     fn watcher_online(&self) {
+        self.offline.store(false, Ordering::SeqCst);
         self.send(Command::Available(true));
     }
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
@@ -140,12 +147,16 @@ pub fn start(state: Snapshot) -> (mpsc::Sender<Snapshot>, async_channel::Receive
     let (commands, events) = async_channel::unbounded();
     let (tx, rx) = mpsc::channel::<Snapshot>();
     std::thread::spawn(move || {
+        let offline = Arc::new(AtomicBool::new(false));
         let tray = Tray {
+            offline: offline.clone(),
             commands: commands.clone(),
             icon: icon(state.mode),
             state,
         };
-        let handle = match tray.spawn() {
+        // Panels such as Plasma's or Cinnamon's may start after Tomate does
+        // (autostart), so keep running without a watcher and register when it appears.
+        let handle = match tray.assume_sni_available(true).spawn() {
             Ok(handle) => handle,
             Err(error) => {
                 eprintln!("Tray unavailable: {error}");
@@ -153,7 +164,7 @@ pub fn start(state: Snapshot) -> (mpsc::Sender<Snapshot>, async_channel::Receive
                 return;
             }
         };
-        let _ = commands.try_send(Command::Available(true));
+        let _ = commands.try_send(Command::Available(!offline.load(Ordering::SeqCst)));
         while !handle.is_closed() {
             match rx.recv_timeout(Duration::from_secs(1)) {
                 Ok(state) => {

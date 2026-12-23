@@ -23,7 +23,7 @@ Save changes to the body of `Tomate::render` to update the running window. Press
 
 Use **Preferences → Behavior → Keep running in background** to keep the timer alive when you close the main window. This is off by default. Choose **Show Timer** to reopen it or **Quit** to stop Tomate. The tray menu also controls the current session and opens Preferences.
 
-Run `cargo run -- --background` to launch directly in the tray. This launch option does not change the saved close behavior. If the desktop has no StatusNotifier support, Tomate opens a window instead. Panel countdown text requires Ayatana label support. The tooltip also includes the remaining time.
+Run `cargo run -- --background` to launch directly in the tray. This launch option does not change the saved close behavior. If no StatusNotifier host is running, Tomate opens a window instead and adds the tray icon when a host appears later, such as a panel that starts after login or restarts. Panel countdown text requires Ayatana label support. The tooltip also includes the remaining time.
 
 ## Developer mode
 
