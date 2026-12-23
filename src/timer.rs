@@ -312,3 +312,67 @@ pub fn developer_controls(
                 .child("−1 min"),
         )
 }
+
+/// Text for the screen-reader live region. Pausing, resetting, and ordinary
+/// ticks stay silent, matching the Tauri draft; ticks keep the current text so
+/// it is not announced twice.
+pub fn announcement(
+    timer: &Countdown,
+    action: Option<Action>,
+    just_completed: bool,
+    current: String,
+) -> String {
+    if just_completed {
+        format!(
+            "{} complete. {} is ready. Press OK to start the next timer.",
+            timer.label(),
+            timer.next_label()
+        )
+    } else if matches!(action, Some(Action::Skip | Action::Confirm)) && !timer.complete() {
+        format!("{} started.", timer.label())
+    } else if action.is_none() {
+        current
+    } else {
+        String::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn announces_session_changes_but_not_pause_reset_or_ticks() {
+        let mut timer = Countdown::default();
+        let now = Instant::now();
+        timer.update(Some(Action::Skip), now);
+        assert_eq!(
+            announcement(&timer, Some(Action::Skip), false, String::new()),
+            "Short break started."
+        );
+        assert_eq!(
+            announcement(&timer, Some(Action::Toggle), false, "x".into()),
+            ""
+        );
+        assert_eq!(
+            announcement(&timer, Some(Action::Reset), false, "x".into()),
+            ""
+        );
+        assert_eq!(announcement(&timer, None, false, "kept".into()), "kept");
+    }
+
+    #[test]
+    fn announces_completion_and_the_next_session() {
+        let mut timer = Countdown::default();
+        timer.set_minutes([1, 1, 1]);
+        let now = Instant::now();
+        timer.update(Some(Action::Toggle), now);
+        let update = timer.update(None, now + std::time::Duration::from_secs(61));
+        assert!(update.just_completed);
+        assert_eq!(
+            announcement(&timer, None, true, String::new()),
+            "Focus complete. Short break is ready. Press OK to start the next timer."
+        );
+    }
+}

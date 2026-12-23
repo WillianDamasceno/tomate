@@ -26,6 +26,7 @@ struct Tomate {
     dev_mode: bool,
     focus: gpui::FocusHandle,
     timer: Countdown,
+    announcement: String,
     wakeup: Option<gpui::Task<()>>,
 }
 
@@ -36,6 +37,12 @@ impl Tomate {
 
     fn refresh(&mut self, action: Option<Action>, cx: &mut Context<Self>) {
         let update = self.timer.update(action, Instant::now());
+        self.announcement = timer::announcement(
+            &self.timer,
+            action,
+            update.just_completed,
+            std::mem::take(&mut self.announcement),
+        );
         if update.just_completed {
             self.menu = menu::Menu::Closed;
             if self.preferences.show_on_completion {
@@ -199,6 +206,19 @@ impl Render for Tomate {
             .flex_col()
             .relative()
             .size_full()
+            .child(
+                div()
+                    .id("announcements")
+                    .role(gpui::Role::Status)
+                    .aria_label(self.announcement.clone())
+                    .a11y_synthetic_children(|builder| {
+                        builder
+                            .parent_node()
+                            .set_live(gpui::accesskit::Live::Polite)
+                    })
+                    .absolute()
+                    .size(px(0.)),
+            )
             .child(title_bar)
             .child(timer::view(
                 theme,
@@ -314,6 +334,7 @@ fn main() -> std::io::Result<()> {
                 menu: menu::Menu::Closed,
                 dev_mode: false,
                 timer,
+                announcement: String::new(),
                 preferences,
                 tray,
                 main_window: None,
