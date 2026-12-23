@@ -30,3 +30,18 @@ Run `cargo run -- --background` to launch directly in the tray. This launch opti
 Choose **Dev Mode** from the application menu or launch with `cargo run -- --dev`. Click the speed button to cycle through 1×, 2×, 4×, 8×, and 16×. Ctrl-click resets the speed to 1×. The **−1 min** button subtracts one timer minute while running or paused and can trigger completion.
 
 Speed applies to the current and following sessions, including in the background. Turning Dev Mode off restores 1× without resetting the countdown. Developer settings are not saved across launches.
+
+## Packaging (.deb)
+
+Install `cargo-deb` and build a Debian/Ubuntu package:
+
+```sh
+cargo install cargo-deb
+cargo deb
+```
+
+The generated package will be placed in `target/debian/`. Install it with:
+
+```sh
+sudo apt install ./target/debian/tomate_*.deb
+```
