@@ -7,7 +7,21 @@ use std::io;
 #[command(
     name = "tomate",
     version,
-    about = "Start Tomate or control the running timer"
+    about = "Start Tomate or control the running timer",
+    after_help = "\
+Examples:
+  tomate                                  Launch Tomate and show the timer window
+  tomate -b                               Launch in the system tray without showing a window
+  tomate toggle                           Start, pause, or resume the active timer
+  tomate skip                             Advance immediately to the next session
+  tomate config get                       Print current preferences as JSON
+  tomate config set --focus 30 --chime true
+                                          Update one or more saved preferences
+  tomate config set --help                List all available configuration flags
+
+Notes:
+  Running a command while Tomate is already open controls the running instance.
+  Use `tomate <COMMAND> --help` for details on any subcommand."
 )]
 pub struct Cli {
     /// Launch in the tray without showing the timer

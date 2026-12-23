@@ -1359,6 +1359,7 @@ impl Render for Editor {
                                         .child("Window & app"),
                                 )
                                 .child(group().children([
+                                    cmd_row("tomate -h", "Show CLI help and examples"),
                                     cmd_row("tomate -b", "Launch in background"),
                                     cmd_row("tomate show", "Show timer window"),
                                     cmd_row("tomate hide", "Hide without quitting"),
